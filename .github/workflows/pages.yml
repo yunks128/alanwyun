@@ -46,6 +46,9 @@ jobs:
           mkdir -p /tmp/web/castle-keys
           cp castle-keys/castle_keys.py /tmp/web/castle-keys/main.py
           python -m pygbag --build --title "Castle Keys" /tmp/web/castle-keys
+          mkdir -p /tmp/web/steal-a-cat
+          cp steal-a-cat/steal_a_cat.py /tmp/web/steal-a-cat/main.py
+          python -m pygbag --build --title "Steal a Cat" /tmp/web/steal-a-cat
       - name: Put the home page and the games together
         run: |
           mkdir _site
@@ -58,6 +61,7 @@ jobs:
           cp -r /tmp/web/tree-jumper/build/web _site/tree-jumper
           cp -r /tmp/web/track-of-doom/build/web _site/track-of-doom
           cp -r /tmp/web/castle-keys/build/web _site/castle-keys
+          cp -r /tmp/web/steal-a-cat/build/web _site/steal-a-cat
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
