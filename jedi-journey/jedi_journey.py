@@ -1,0 +1,1929 @@
+"""Jedi Journey - fly Luke's starfighter from planet to planet and beat the Sith with your lightsaber.
+
+In space:
+    Arrow keys            fly
+    Space                 fire your lasers (hold it down to keep firing)
+On a planet:
+    Left / Right arrows   run
+    Up arrow              jump
+    Down arrow            drop down through a ledge
+    Space                 swing your lightsaber
+    P / Esc               pause
+
+Every level starts with a flight through space to the next planet: dodge the
+asteroids and shoot down the enemy fighters. Then you land, and every Sith on
+the planet has to be beaten before you can fly on. Swing your lightsaber at the
+right moment and it knocks thrown sabers and force lightning straight back at
+whoever sent them.
+
+There are 50 levels. Level 50 is the Death Star, where Darth Vader waits.
+"""
+
+import asyncio
+import json
+import math
+import os
+import random
+import sys
+import threading
+import urllib.request
+
+import pygame
+
+WEB = sys.platform == "emscripten"     # running in a browser through pygbag
+
+W, H = 960, 600
+FPS = 60
+HUD_H = 56
+GROUND_Y = 540         # top of the ground on a planet
+LAST_LEVEL = 50        # the Death Star
+LIVES = 3
+MAX_LIVES = 5
+MAX_HEALTH = 5
+EXTRA_LIFE_EVERY = 10  # planets
+
+# Luke on foot
+PW, PH = 26, 58
+SPEED = 280
+JUMP = 700             # about 140 pixels high
+GRAVITY = 1750
+DROP_TIME = 0.25
+SAFE_TIME = 1.2        # nothing can hurt you this long after getting hit
+DYING_TIME = 1.6
+SABER_TIME = 0.18      # how long a swing can hit
+SABER_COOLDOWN = 0.30
+SABER_REACH = 66
+
+# Luke's starfighter
+SHIP_SPEED = 340
+SHOT_SPEED = 860
+SHOT_COOLDOWN = 0.17
+SHIP_R = 18            # how close something has to get to hit the ship
+
+SITH = {
+    #             size     hp  speed  reach windup  swing rest  points
+    "acolyte":  dict(w=26, h=58, hp=1, speed=95, reach=52, windup=0.45, swing=0.2, rest=0.8, points=50),
+    "thrower":  dict(w=26, h=58, hp=1, speed=80, reach=0, windup=0.5, swing=0.0, rest=0.4, points=75),
+    "lightning": dict(w=26, h=60, hp=2, speed=60, reach=0, windup=0.55, swing=0.0, rest=0.4, points=100),
+    "brute":    dict(w=34, h=70, hp=3, speed=62, reach=72, windup=0.6, swing=0.24, rest=0.9, points=150),
+    "assassin": dict(w=24, h=56, hp=2, speed=165, reach=50, windup=0.32, swing=0.18, rest=0.6, points=125),
+}
+VADER_HP = 40
+
+ASTEROID_POINTS = 10
+FIGHTER_POINTS = 25
+DEFLECT_POINTS = 10
+LEVEL_POINTS = 100     # times the planet just freed
+VADER_POINTS = 5000
+LEVEL_BREAK = 2.4
+
+SCORE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "jedi_journey_scores.json")
+SCORE_KEY = "jedi-journey-scores"   # browser localStorage key used instead of the file
+MAX_RANKINGS = 20
+VISIBLE_RANKINGS = 5
+RANKING_POOL = 100
+MAX_NAME_LEN = 16
+NAME_KEY_DELAY = 0.8
+
+LEADERBOARD_URL = "https://alien-boom-boom-default-rtdb.firebaseio.com"
+LEADERBOARD_PATH = "/jedi-journey-scores.json"
+LEADERBOARD_TIMEOUT_S = 5
+FUN_NAMES = [
+    "Space Wizard", "Laser Hero", "Wookiee Pal", "Moon Pilot", "Star Kid",
+    "Saber Boss", "Comet Rider", "Jedi Jr", "Droid Buddy", "Galaxy Ace",
+]
+
+INK = (14, 12, 30)
+WHITE = (250, 248, 240)
+GOLD = (255, 214, 90)
+GREEN = (130, 236, 120)
+RED = (240, 80, 80)
+SKIN = (250, 214, 180)
+BLUE_BLADE = (110, 180, 255)
+RED_BLADE = (255, 70, 70)
+
+PLANETS = [
+    dict(name="Tatooine", kind="desert", top=(242, 150, 80), bottom=(255, 222, 160),
+         far=(214, 146, 82), ground=(224, 184, 116), edge=(246, 214, 150), orb=(226, 176, 100)),
+    dict(name="Hoth", kind="ice", top=(150, 190, 230), bottom=(230, 242, 252),
+         far=(170, 196, 226), ground=(236, 244, 252), edge=(255, 255, 255), orb=(220, 236, 250)),
+    dict(name="Endor", kind="forest", top=(40, 80, 70), bottom=(120, 170, 120),
+         far=(44, 76, 52), ground=(84, 62, 40), edge=(80, 150, 70), orb=(70, 140, 80)),
+    dict(name="Dagobah", kind="swamp", top=(36, 54, 46), bottom=(96, 124, 98),
+         far=(50, 66, 54), ground=(70, 76, 50), edge=(100, 120, 60), orb=(90, 120, 80)),
+    dict(name="Bespin", kind="clouds", top=(236, 130, 110), bottom=(255, 210, 160),
+         far=(255, 236, 220), ground=(180, 180, 196), edge=(230, 230, 240), orb=(250, 190, 140)),
+    dict(name="Kamino", kind="ocean", top=(50, 66, 90), bottom=(120, 140, 160),
+         far=(70, 90, 112), ground=(200, 206, 214), edge=(240, 244, 248), orb=(80, 120, 170)),
+    dict(name="Mustafar", kind="lava", top=(40, 10, 16), bottom=(140, 40, 20),
+         far=(30, 16, 18), ground=(46, 38, 40), edge=(90, 70, 66), orb=(200, 70, 30)),
+]
+DEATH_STAR = dict(name="the Death Star", kind="station", top=(26, 28, 36), bottom=(60, 64, 76),
+                  far=(80, 84, 96), ground=(110, 114, 126), edge=(170, 176, 190), orb=(150, 154, 164))
+
+
+def planet_for(level):
+    return DEATH_STAR if level >= LAST_LEVEL else PLANETS[(level - 1) % len(PLANETS)]
+
+
+def clamp(v, lo, hi):
+    return lo if v < lo else hi if v > hi else v
+
+
+def lerp(a, b, t):
+    return a + (b - a) * clamp(t, 0, 1)
+
+
+def mix(c1, c2, t):
+    return tuple(int(lerp(a, b, t)) for a, b in zip(c1, c2))
+
+
+def http(method, url, body=None):
+    """Send one web request and return the reply text, or None if it failed."""
+    if WEB:
+        # in a browser, ask the page's own JavaScript to make the request
+        from platform import window
+        script = (
+            "(function(){try{var x=new XMLHttpRequest();"
+            f"x.open({json.dumps(method)},{json.dumps(url)},false);"
+            f"x.send({json.dumps(body) if body is not None else 'null'});"
+            "return x.status+'\\n'+x.responseText;}catch(e){return '0\\n';}})()"
+        )
+        status, _, text = str(window.eval(script)).partition("\n")
+        return text if status == "200" else None
+    try:
+        data = body.encode() if body is not None else None
+        request = urllib.request.Request(url, data=data, method=method)
+        with urllib.request.urlopen(request, timeout=LEADERBOARD_TIMEOUT_S) as reply:
+            return reply.read().decode()
+    except (OSError, ValueError):
+        return None
+
+
+def best_per_name(rankings):
+    """One row per player, their best. Rows are (score, level, name)."""
+    best = {}
+    for row in rankings:
+        key = " ".join(row[2].split()).lower()
+        if key not in best or row > best[key]:
+            best[key] = row
+    return sorted(best.values(), reverse=True)
+
+
+def fetch_online_rankings():
+    """Top (score, level, name) rows from the shared ranking, best first, or None if it can't be reached."""
+    query = f"?orderBy=%22score%22&limitToLast={RANKING_POOL}"
+    try:
+        rows = json.loads(http("GET", LEADERBOARD_URL + LEADERBOARD_PATH + query) or "")
+    except ValueError:
+        return None
+    if rows is None:
+        return []
+    if not isinstance(rows, dict):
+        return None
+    rankings = []
+    for row in rows.values():
+        if isinstance(row, dict) and isinstance(row.get("score"), int) and isinstance(row.get("level"), int):
+            rankings.append((row["score"], row["level"], str(row.get("name", "?"))[:MAX_NAME_LEN]))
+    return best_per_name(rankings)[:MAX_RANKINGS]
+
+
+# ------------------------------------------------------------ backdrops
+
+def make_gradient(top, bottom):
+    surf = pygame.Surface((W, H))
+    for y in range(H):
+        pygame.draw.line(surf, mix(top, bottom, y / (H - 1)), (0, y), (W, y))
+    return surf
+
+
+FAR_W = W * 2
+
+
+def make_backdrop(planet):
+    """The sky (fixed) and a far layer that scrolls slowly behind the ground."""
+    sky = make_gradient(planet["top"], planet["bottom"])
+    far = pygame.Surface((FAR_W, H), pygame.SRCALPHA)
+    rng = random.Random(planet["name"])
+    kind = planet["kind"]
+    c = planet["far"]
+    if kind == "desert":
+        pygame.draw.circle(sky, (255, 246, 210), (720, 120), 34)
+        pygame.draw.circle(sky, (255, 200, 140), (800, 160), 24)
+        for i in range(8):
+            x = i * FAR_W // 8
+            pygame.draw.ellipse(far, c, (x - 80, GROUND_Y - 90 - rng.randint(0, 60), 420, 260))
+    elif kind == "ice":
+        for i in range(10):
+            x = i * FAR_W // 10 + rng.randint(-30, 30)
+            top = GROUND_Y - 220 - rng.randint(0, 120)
+            pygame.draw.polygon(far, c, [(x - 140, GROUND_Y), (x, top), (x + 140, GROUND_Y)])
+            pygame.draw.polygon(far, (250, 252, 255), [(x - 40, top + 58), (x, top), (x + 40, top + 58)])
+    elif kind == "forest":
+        for i in range(16):
+            x = i * FAR_W // 16 + rng.randint(-20, 20)
+            w = rng.randint(30, 56)
+            pygame.draw.rect(far, (60, 44, 34), (x, 0, w, GROUND_Y))
+            pygame.draw.rect(far, (78, 58, 42), (x + 6, 0, 8, GROUND_Y))
+        for i in range(30):
+            pygame.draw.circle(far, (34, 70, 44), (rng.randint(0, FAR_W), rng.randint(0, 130)), rng.randint(50, 90))
+    elif kind == "swamp":
+        for i in range(9):
+            x = i * FAR_W // 9 + rng.randint(-30, 30)
+            pygame.draw.line(far, c, (x, GROUND_Y), (x + rng.randint(-40, 40), GROUND_Y - 240), 16)
+            for _ in range(4):
+                ax = x + rng.randint(-30, 30)
+                ay = GROUND_Y - rng.randint(120, 240)
+                pygame.draw.line(far, c, (ax, ay), (ax + rng.randint(-70, 70), ay - rng.randint(20, 60)), 6)
+            pygame.draw.circle(far, (60, 84, 60), (x, GROUND_Y - 260), 70)
+        fog = pygame.Surface((FAR_W, 120), pygame.SRCALPHA)
+        fog.fill((200, 220, 200, 50))
+        far.blit(fog, (0, GROUND_Y - 120))
+    elif kind == "clouds":
+        for i in range(24):
+            x, y = rng.randint(0, FAR_W), rng.randint(140, GROUND_Y)
+            for j in range(4):
+                pygame.draw.circle(far, c, (x + j * 34, y - (j % 2) * 16), rng.randint(30, 46))
+        for i in range(3):
+            x = 300 + i * 640
+            pygame.draw.ellipse(far, (210, 170, 150), (x - 120, 220, 240, 70))
+            pygame.draw.rect(far, (210, 170, 150), (x - 30, 150, 60, 90))
+            pygame.draw.polygon(far, (190, 150, 130), [(x - 20, 290), (x + 20, 290), (x, 400)])
+    elif kind == "ocean":
+        pygame.draw.rect(far, (40, 60, 84), (0, GROUND_Y - 60, FAR_W, 200))
+        for i in range(5):
+            x = 160 + i * 380
+            pygame.draw.line(far, c, (x, GROUND_Y - 60), (x, GROUND_Y - 160), 8)
+            pygame.draw.ellipse(far, (150, 166, 186), (x - 70, GROUND_Y - 200, 140, 50))
+        for i in range(140):
+            x, y = rng.randint(0, FAR_W), rng.randint(0, H)
+            pygame.draw.line(far, (170, 190, 220, 90), (x, y), (x - 6, y + 18), 1)
+    elif kind == "lava":
+        for i in range(6):
+            x = i * FAR_W // 6 + rng.randint(-40, 40)
+            top = GROUND_Y - 230 - rng.randint(0, 90)
+            pygame.draw.polygon(far, c, [(x - 180, GROUND_Y), (x - 26, top), (x + 26, top), (x + 180, GROUND_Y)])
+            pygame.draw.polygon(far, (255, 110, 30), [(x - 22, top), (x + 22, top), (x + 6, top + 120), (x - 10, top + 90)])
+    elif kind == "station":
+        far.fill((*c, 255))
+        for x in range(0, FAR_W, 120):
+            pygame.draw.line(far, (60, 64, 74), (x, 0), (x, H), 3)
+        for y in range(HUD_H + 30, GROUND_Y, 90):
+            pygame.draw.line(far, (60, 64, 74), (0, y), (FAR_W, y), 3)
+        for x in range(60, FAR_W, 240):
+            for y in range(130, GROUND_Y - 60, 180):
+                pygame.draw.rect(far, (40, 44, 52), (x - 36, y - 20, 72, 40), border_radius=6)
+                for k in range(3):
+                    pygame.draw.circle(far, (255, 80, 70) if (x // 240 + k) % 3 else (90, 200, 255),
+                                       (x - 20 + k * 20, y), 5)
+        pygame.draw.rect(far, (26, 28, 34), (0, GROUND_Y - 140, FAR_W, 16))
+    return sky, far
+
+
+def make_space():
+    """Stars in three layers, for the flights between planets."""
+    rng = random.Random(7)
+    layers = []
+    for speed, count, size, color in ((30, 90, 1, (120, 120, 160)), (80, 60, 2, (190, 190, 230)),
+                                      (180, 30, 2, (255, 255, 255))):
+        layers.append((speed, size, color, [(rng.uniform(0, W), rng.uniform(HUD_H, H)) for _ in range(count)]))
+    return layers
+
+
+# ------------------------------------------------------------ level pieces
+
+class Ledge:
+    def __init__(self, x, y, w):
+        self.x, self.y, self.w = x, y, w
+
+
+class Sith:
+    def __init__(self, kind, x, floor, x1, x2, level):
+        st = SITH[kind]
+        self.kind = kind
+        self.w, self.h = st["w"], st["h"]
+        self.x = float(x)
+        self.floor = floor
+        self.y = float(floor - self.h)
+        self.x1, self.x2 = x1, x2
+        self.hp = self.max_hp = st["hp"] + level // 20
+        hurry = 1 + min(level, 49) * 0.01
+        self.speed = st["speed"] * hurry
+        self.reach = st["reach"]
+        self.windup = st["windup"] / (1 + min(level, 49) * 0.006)
+        self.swing_len = st["swing"]
+        self.rest = st["rest"]
+        self.points = st["points"]
+        self.state = "patrol"
+        self.t = 0.0
+        self.dir = random.choice((-1, 1))
+        self.facing = self.dir
+        self.cool = random.uniform(1.0, 2.0)
+        self.flash = 0.0
+        self.kx = 0.0
+        self.vy = 0.0
+        self.vx = 0.0
+        self.hit_by = -1
+        self.struck = False      # this swing already hit Luke
+        self.alive = True
+        self.walk_t = random.uniform(0, 5)
+
+    def rect(self):
+        return pygame.Rect(round(self.x), round(self.y), self.w, self.h)
+
+    def saber_rect(self):
+        r = self.rect()
+        x = r.right - 4 if self.facing > 0 else r.left + 4 - self.reach
+        return pygame.Rect(x, r.top - 6, self.reach, r.h - 4)
+
+
+class Vader:
+    def __init__(self, x):
+        self.w, self.h = 40, 86
+        self.x = float(x)
+        self.y = float(GROUND_Y - self.h)
+        self.hp = VADER_HP
+        self.state = "intro"
+        self.t = 2.2
+        self.facing = -1
+        self.combo = 0
+        self.special = 3.5
+        self.has_saber = True
+        self.vy = 0.0
+        self.vx = 0.0
+        self.angry = False
+        self.flash = 0.0
+        self.hit_by = -1
+        self.struck = False
+        self.walk_t = 0.0
+        self.alive = True
+        self.reach = 86
+
+    def rect(self):
+        return pygame.Rect(round(self.x), round(self.y), self.w, self.h)
+
+    def saber_rect(self):
+        r = self.rect()
+        x = r.right - 4 if self.facing > 0 else r.left + 4 - self.reach
+        return pygame.Rect(x, r.top - 10, self.reach, r.h)
+
+
+class Bolt:
+    """Anything flying around a planet: thrown sabers, force lightning, Vader's force waves."""
+
+    def __init__(self, kind, x, y, vx, vy, owner=None):
+        self.kind = kind
+        self.x, self.y = float(x), float(y)
+        self.vx, self.vy = vx, vy
+        self.owner = owner
+        self.friendly = False
+        self.t = 0.0
+        self.alive = True
+        self.back = False        # a thrown saber on its way home
+
+    @property
+    def deflectable(self):
+        return self.kind in ("saber", "lightning", "vader_saber")
+
+    def rect(self):
+        if self.kind == "push":
+            return pygame.Rect(round(self.x) - 14, GROUND_Y - 64, 28, 64)
+        if self.kind == "shock":
+            return pygame.Rect(round(self.x) - 16, GROUND_Y - 22, 32, 22)
+        if self.kind == "lightning":
+            return pygame.Rect(round(self.x) - 22, round(self.y) - 8, 44, 16)
+        r = 18 if self.kind == "vader_saber" else 14
+        return pygame.Rect(round(self.x) - r, round(self.y) - r, r * 2, r * 2)
+
+
+# ------------------------------------------------------------------ game
+
+class Game:
+    def __init__(self, screen):
+        self.screen = screen
+        self.space = make_space()
+        self.backdrops = {}
+        self.fonts = {}
+        self.time = 0.0
+        self.state = "title"           # title, flight, planet, won, name, dead
+        self.scroll = 0
+        self.scroll_follow = True
+        self.saved = False
+        self.name = ""
+        self.name_fresh = False
+        self.name_time = 0.0
+        self.mine = None
+        self.online = None
+        self.scores = self.load_scores()
+        self.start_level = clamp(int(os.environ.get("JEDI_START_LEVEL", "1") or 1), 1, LAST_LEVEL)
+        self.new_game()
+        self.refresh_online()
+
+    def backdrop(self, planet):
+        if planet["name"] not in self.backdrops:
+            self.backdrops[planet["name"]] = make_backdrop(planet)
+        return self.backdrops[planet["name"]]
+
+    # ---------------------------------------------------------------- set up
+
+    def new_game(self):
+        self.score = 0
+        self.lives = LIVES
+        self.health = MAX_HEALTH
+        self.paused = False
+        self.new_best = False
+        self.saved = False
+        self.level = self.start_level
+        self.particles = []
+        self.popups = []
+        self.banner = ""
+        self.banner2 = ""
+        self.banner_t = 0.0
+        self.clear_t = 0.0
+        self.swing_id = 0
+        self.start_flight()
+
+    def say(self, line1, line2="", t=2.4):
+        self.banner, self.banner2, self.banner_t = line1, line2, t
+
+    def start_flight(self):
+        self.phase = "flight"
+        self.planet = planet_for(self.level)
+        self.flight_t = 0.0
+        self.flight_len = 18 + min(self.level, 40) * 0.25 if self.level < LAST_LEVEL else 30
+        self.land_t = 0.0
+        self.sx, self.sy = 140.0, (HUD_H + H) / 2
+        self.rocks = []
+        self.fighters = []
+        self.shots = []
+        self.enemy_shots = []
+        self.rock_t = 1.0
+        self.fighter_t = 3.0
+        self.shot_cool = 0.0
+        self.safe_t = SAFE_TIME
+        self.dying = 0.0
+        self.particles = []
+        self.popups = []
+        self.vader = None
+        self.sith = []
+        self.bolts = []
+        self.pickups = []
+        self.cx = 0.0
+        if self.level >= LAST_LEVEL:
+            self.say("Fly to the Death Star", "Darth Vader is waiting")
+        else:
+            self.say(f"Level {self.level}: fly to {self.planet['name']}",
+                     "Arrow keys to fly - Space to fire")
+
+    def build_planet(self):
+        """Lay out the planet: ground with gaps, ledges to jump on, and the Sith."""
+        n = self.level
+        self.phase = "planet"
+        self.planet = planet_for(n)
+        self.particles = []
+        self.popups = []
+        self.bolts = []
+        self.sith = []
+        self.vader = None
+        self.pickups = []
+        self.ledges = []
+        rng = random.Random(n * 7919)
+        if n >= LAST_LEVEL:
+            self.world_w = 1500
+            self.grounds = [(0, self.world_w)]
+            self.ledges = [Ledge(120, GROUND_Y - 120, 220), Ledge(self.world_w - 340, GROUND_Y - 120, 220),
+                           Ledge(self.world_w // 2 - 110, GROUND_Y - 230, 220)]
+            self.vader = Vader(self.world_w - 300)
+            self.say("Darth Vader", "Beat him to save the galaxy!", 2.6)
+        else:
+            self.world_w = min(1800 + n * 70, 4800)
+            self.grounds = []
+            x = 0
+            pits = n >= 4
+            while x < self.world_w:
+                length = rng.randint(420, 900) if x else 700
+                end = min(x + length, self.world_w)
+                if self.world_w - end < 300:
+                    end = self.world_w
+                self.grounds.append((x, end))
+                gap = rng.randint(80, 110 + min(n, 40)) if pits else 0
+                x = end + gap
+            # ledges: a first row you can jump onto from the ground, and sometimes a second row above
+            x = 500
+            while x < self.world_w - 300:
+                w = rng.randint(150, 260)
+                y = GROUND_Y - rng.choice((105, 115, 125))
+                self.ledges.append(Ledge(x, y, w))
+                if rng.random() < 0.35:
+                    self.ledges.append(Ledge(x + rng.randint(-40, 80), y - 110, rng.randint(140, 200)))
+                x += w + rng.randint(260, 560)
+            kinds = ["acolyte"]
+            if n >= 3:
+                kinds.append("thrower")
+            if n >= 8:
+                kinds.append("lightning")
+            if n >= 14:
+                kinds.append("brute")
+            if n >= 20:
+                kinds.append("assassin")
+            count = min(2 + n // 2, 18)
+            spots = []
+            for x1, x2 in self.grounds:
+                if x2 - x1 > 200:
+                    spots.append((x1 + 60, x2 - 60, GROUND_Y))
+            for ledge in self.ledges:
+                spots.append((ledge.x + 10, ledge.x + ledge.w - 10, ledge.y))
+            for i in range(count):
+                kind = kinds[-1] if i == count - 1 and len(kinds) > 1 else rng.choice(kinds)
+                for _ in range(30):
+                    x1, x2, floor = rng.choice(spots)
+                    w = SITH[kind]["w"]
+                    if floor < GROUND_Y and kind in ("brute", "assassin"):
+                        continue
+                    lo = max(x1, 520)
+                    if x2 - w <= lo:
+                        continue
+                    crowd = sum(1 for s in self.sith if s.x1 == x1 and s.x2 == x2)
+                    if crowd >= (2 if floor < GROUND_Y else max(2, (x2 - lo) // 160)):
+                        continue
+                    x = rng.uniform(lo, x2 - w)
+                    self.sith.append(Sith(kind, x, floor, x1, x2, n))
+                    break
+            self.say(f"Level {n}: {self.planet['name']}", f"Beat all {len(self.sith)} Sith!", 2.4)
+        self.decor = [(rng.uniform(0, self.world_w), rng.random()) for _ in range(self.world_w // 60)]
+        self.respawn()
+
+    def respawn(self):
+        self.px = 90.0
+        self.py = float(GROUND_Y - PH)
+        if self.vader:
+            self.px = 300.0
+        self.vx = 0.0
+        self.kx = 0.0
+        self.vy = 0.0
+        self.facing = 1
+        self.standing = "ground"
+        self.safe_x = self.px
+        self.swing_t = 0.0
+        self.cool_t = 0.0
+        self.drop_t = 0.0
+        self.jump_buf = 0.0
+        self.coyote = 0.0
+        self.dying = 0.0
+        self.safe_t = SAFE_TIME
+        self.run_t = 0.0
+        self.cx = clamp(self.px - W * 0.4, 0, max(0, self.world_w - W))
+
+    def next_level(self):
+        if self.level >= LAST_LEVEL:
+            self.state = "won"
+            self.name_time = self.time
+            return
+        self.level += 1
+        self.start_flight()
+
+    # ------------------------------------------------------------- rankings
+
+    @property
+    def best(self):
+        return max((row[0] for row in self.scores), default=0)
+
+    def load_scores(self):
+        try:
+            if WEB:
+                from platform import window
+                data = json.loads(window.localStorage.getItem(SCORE_KEY) or "[]")
+            else:
+                with open(SCORE_FILE) as f:
+                    data = json.load(f)
+            if isinstance(data, dict):
+                self.name = str(data.get("name", ""))[:MAX_NAME_LEN]
+                data = data["scores"]
+            return [(int(row[0]), int(row[1]), str(row[2]) if len(row) > 2 else "") for row in data]
+        except Exception:
+            return []
+
+    def ask_name(self):
+        self.mine = None
+        if not self.name:
+            self.name = random.choice(FUN_NAMES)
+        self.name_fresh = True
+        self.name_time = self.time
+        self.state = "name"
+
+    def save_score(self):
+        self.name = self.name.strip() or random.choice(FUN_NAMES)
+        level = clamp(self.level, 1, LAST_LEVEL)
+        self.mine = (self.score, level, self.name)
+        self.new_best = self.score > self.best
+        self.scores = best_per_name(self.scores + [self.mine])[:MAX_RANKINGS]
+        try:
+            save = json.dumps({"scores": self.scores, "name": self.name})
+            if WEB:
+                from platform import window
+                window.localStorage.setItem(SCORE_KEY, save)
+            else:
+                with open(SCORE_FILE, "w") as f:
+                    f.write(save)
+        except Exception:
+            pass
+        self.refresh_online({"name": self.name, "score": self.score, "level": level})
+        self.saved = True
+        self.scroll = 0
+        self.scroll_follow = True
+        self.state = "dead"
+
+    def refresh_online(self, new_entry=None):
+        if not LEADERBOARD_URL:
+            return
+
+        def work():
+            rankings = None
+            if not new_entry or http("POST", LEADERBOARD_URL + LEADERBOARD_PATH,
+                                     json.dumps(new_entry)) is not None:
+                rankings = fetch_online_rankings()
+            self.online = rankings
+            print("online ranking:", "unavailable" if rankings is None else f"{len(rankings)} scores")
+
+        if WEB:
+            work()
+        else:
+            threading.Thread(target=work, daemon=True).start()
+
+    def rankings(self):
+        return self.scores if self.online is None else self.online
+
+    # ----------------------------------------------------------------- input
+
+    def on_key(self, key, char=""):
+        confirm = key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE)
+        enter = key in (pygame.K_RETURN, pygame.K_KP_ENTER)
+        if self.state == "title":
+            if confirm:
+                self.new_game()
+                self.state = "play"
+        elif self.state == "play":
+            if key in (pygame.K_ESCAPE, pygame.K_p):
+                self.paused = not self.paused
+            elif self.paused:
+                if enter:
+                    self.paused = False
+                    self.ask_name()
+            elif self.phase == "planet":
+                if key == pygame.K_UP:
+                    self.jump_buf = 0.12
+                elif key == pygame.K_SPACE:
+                    self.swing()
+                elif key == pygame.K_DOWN and isinstance(self.standing, Ledge):
+                    self.drop_t = DROP_TIME
+                    self.standing = None
+            elif self.phase == "flight" and key == pygame.K_SPACE:
+                self.fire()
+        elif self.state == "won":
+            if enter and self.time - self.name_time >= NAME_KEY_DELAY:
+                self.ask_name()
+        elif self.state == "name":
+            if self.time - self.name_time < NAME_KEY_DELAY:
+                return
+            if enter:
+                self.save_score()
+            elif key == pygame.K_DOWN:
+                self.name = random.choice([n for n in FUN_NAMES if n != self.name])
+                self.name_fresh = True
+            elif key == pygame.K_BACKSPACE:
+                self.name = "" if self.name_fresh else self.name[:-1]
+                self.name_fresh = False
+            elif char and char.isprintable() and (char != " " or (self.name and not self.name_fresh)):
+                if self.name_fresh:
+                    self.name = ""
+                    self.name_fresh = False
+                self.name = (self.name + char)[:MAX_NAME_LEN]
+        elif self.state == "dead":
+            if key == pygame.K_UP:
+                self.scroll_rankings(-1)
+            elif key == pygame.K_DOWN:
+                self.scroll_rankings(1)
+            elif key == pygame.K_PAGEUP:
+                self.scroll_rankings(-VISIBLE_RANKINGS)
+            elif key == pygame.K_PAGEDOWN:
+                self.scroll_rankings(VISIBLE_RANKINGS)
+            elif confirm:
+                self.new_game()
+                self.state = "play"
+            elif key in (pygame.K_ESCAPE, pygame.K_q):
+                if WEB:
+                    self.new_game()
+                    self.state = "title"
+                else:
+                    pygame.event.post(pygame.event.Event(pygame.QUIT))
+
+    def on_wheel(self, rows):
+        self.scroll_rankings(rows)
+
+    def scroll_rankings(self, rows):
+        if self.state != "dead":
+            return
+        most = max(0, len(self.rankings()[:MAX_RANKINGS]) - VISIBLE_RANKINGS)
+        self.scroll = clamp(self.scroll + rows, 0, most)
+        self.scroll_follow = False
+
+    def swing(self):
+        if self.dying or self.clear_t or self.cool_t > 0:
+            return
+        self.swing_t = SABER_TIME
+        self.cool_t = SABER_COOLDOWN
+        self.swing_id += 1
+
+    def fire(self):
+        if self.dying or self.shot_cool > 0 or self.land_t:
+            return
+        self.shot_cool = SHOT_COOLDOWN
+        for dy in (-13, 13):
+            self.shots.append([self.sx + 30, self.sy + dy])
+
+    # ---------------------------------------------------------------- shared
+
+    def burst(self, x, y, color, count=14, speed=220):
+        for _ in range(count):
+            a = random.uniform(0, math.tau)
+            s = random.uniform(0.3, 1) * speed
+            self.particles.append([x, y, math.cos(a) * s, math.sin(a) * s, random.uniform(0.4, 0.8), color])
+
+    def popup(self, x, y, msg, color=GOLD):
+        self.popups.append([x, y, msg, color, 1.0])
+
+    def fade_effects(self, dt):
+        for p in self.particles:
+            p[0] += p[2] * dt
+            p[1] += p[3] * dt
+            p[2] *= 0.96
+            p[3] *= 0.96
+            p[4] -= dt
+        self.particles = [p for p in self.particles if p[4] > 0]
+        for p in self.popups:
+            p[1] -= 40 * dt
+            p[4] -= dt
+        self.popups = [p for p in self.popups if p[4] > 0]
+
+    def hurt(self, from_x=None):
+        """Luke (or his ship) takes one hit."""
+        if self.safe_t > 0 or self.dying or self.clear_t:
+            return
+        self.health -= 1
+        self.safe_t = SAFE_TIME
+        if self.phase == "planet":
+            self.burst(self.px + PW / 2, self.py + PH / 2, (255, 120, 120), 10)
+            if from_x is not None:
+                self.kx = 320 if self.px + PW / 2 > from_x else -320
+                self.vy = min(self.vy, -260)
+        else:
+            self.burst(self.sx, self.sy, (255, 160, 90), 14)
+        if self.health <= 0:
+            self.lives -= 1
+            self.dying = DYING_TIME
+            if self.phase == "flight":
+                self.burst(self.sx, self.sy, (255, 200, 90), 40, 320)
+            else:
+                self.burst(self.px + PW / 2, self.py + PH / 2, BLUE_BLADE, 30, 260)
+
+    def after_dying(self):
+        if self.lives <= 0:
+            self.ask_name()
+            return
+        self.health = MAX_HEALTH
+        if self.phase == "flight":
+            self.dying = 0.0
+            self.safe_t = SAFE_TIME * 2
+            self.sx, self.sy = 140.0, (HUD_H + H) / 2
+        else:
+            self.respawn()
+
+    def update(self, dt, keys):
+        self.time += dt
+        self.fade_effects(dt)
+        if self.state != "play" or self.paused:
+            return
+        self.banner_t = max(0.0, self.banner_t - dt)
+        self.safe_t = max(0.0, self.safe_t - dt)
+        if self.clear_t > 0:
+            self.clear_t -= dt
+            if self.phase == "planet":
+                self.update_bolts(dt)
+            if self.clear_t <= 0:
+                self.clear_t = 0.0
+                self.next_level()
+            return
+        if self.phase == "flight":
+            self.update_flight(dt, keys)
+        else:
+            self.update_planet(dt, keys)
+
+    # ---------------------------------------------------------------- flight
+
+    def update_flight(self, dt, keys):
+        n = self.level
+        self.shot_cool = max(0.0, self.shot_cool - dt)
+        if self.land_t:
+            # flying down into the planet
+            self.land_t += dt
+            self.sx += 260 * dt
+            for r in self.rocks:
+                r["x"] += r["vx"] * dt
+            for f in self.fighters:
+                f["x"] += f["vx"] * dt
+            if self.land_t > 1.4:
+                self.land_t = 0.0
+                self.build_planet()
+            return
+        self.flight_t += dt
+        if self.dying > 0:
+            self.dying -= dt
+            if self.dying <= 0:
+                self.after_dying()
+        else:
+            dx = keys[pygame.K_RIGHT] - keys[pygame.K_LEFT]
+            dy = keys[pygame.K_DOWN] - keys[pygame.K_UP]
+            self.sx = clamp(self.sx + dx * SHIP_SPEED * dt, 40, W - 160)
+            self.sy = clamp(self.sy + dy * SHIP_SPEED * dt, HUD_H + 24, H - 24)
+            if keys[pygame.K_SPACE]:
+                self.fire()
+        ending = self.flight_t > self.flight_len - 3
+        # asteroids
+        self.rock_t -= dt
+        if self.rock_t <= 0 and not ending:
+            self.rock_t = max(0.32, 1.1 - n * 0.016) * random.uniform(0.6, 1.3)
+            r = random.choice((16, 22, 30, 40))
+            pts = [(math.cos(a) * r * random.uniform(0.75, 1.1), math.sin(a) * r * random.uniform(0.75, 1.1))
+                   for a in [i * math.tau / 9 for i in range(9)]]
+            self.rocks.append(dict(x=W + r, y=random.uniform(HUD_H + r, H - r), r=r,
+                                   vx=-random.uniform(140, 220 + n * 3), vy=random.uniform(-40, 40),
+                                   hp=1 + r // 20, a=0.0, spin=random.uniform(-2, 2), pts=pts))
+        # enemy fighters
+        if n >= 2:
+            self.fighter_t -= dt
+            if self.fighter_t <= 0 and not ending:
+                self.fighter_t = max(0.8, 3.6 - n * 0.06) * random.uniform(0.7, 1.3)
+                if n >= LAST_LEVEL:
+                    self.fighter_t *= 0.6
+                y = random.uniform(HUD_H + 60, H - 60)
+                self.fighters.append(dict(x=W + 30, y=y, base=y, ph=random.uniform(0, 6),
+                                          vx=-random.uniform(150, 200 + n * 2), hp=1 + n // 20,
+                                          cool=random.uniform(0.6, 1.6), flash=0.0))
+        for r in self.rocks:
+            r["x"] += r["vx"] * dt
+            r["y"] += r["vy"] * dt
+            r["a"] += r["spin"] * dt
+            if r["y"] < HUD_H + r["r"] or r["y"] > H - r["r"]:
+                r["vy"] = -r["vy"]
+        for f in self.fighters:
+            f["x"] += f["vx"] * dt
+            f["ph"] += dt * 2.4
+            f["y"] = f["base"] + math.sin(f["ph"]) * 60
+            f["flash"] = max(0.0, f["flash"] - dt)
+            f["cool"] -= dt
+            if f["cool"] <= 0 and f["x"] < W - 20 and f["x"] > self.sx + 60:
+                f["cool"] = max(0.7, 2.2 - n * 0.025)
+                aim = math.atan2(self.sy - f["y"], self.sx - f["x"])
+                self.enemy_shots.append([f["x"] - 16, f["y"], math.cos(aim) * 380, math.sin(aim) * 380])
+        for s in self.shots:
+            s[0] += SHOT_SPEED * dt
+        for s in self.enemy_shots:
+            s[0] += s[2] * dt
+            s[1] += s[3] * dt
+        # your lasers hit things
+        for s in self.shots:
+            for r in self.rocks:
+                if r["hp"] > 0 and math.hypot(s[0] - r["x"], s[1] - r["y"]) < r["r"]:
+                    s[0] = W + 100
+                    r["hp"] -= 1
+                    if r["hp"] <= 0:
+                        self.score += ASTEROID_POINTS
+                        self.burst(r["x"], r["y"], (170, 150, 130), 12)
+                    else:
+                        self.burst(s[0] - 100, s[1], (255, 220, 160), 4, 120)
+                    break
+            for f in self.fighters:
+                if f["hp"] > 0 and abs(s[0] - f["x"]) < 22 and abs(s[1] - f["y"]) < 22:
+                    s[0] = W + 100
+                    f["hp"] -= 1
+                    f["flash"] = 0.1
+                    if f["hp"] <= 0:
+                        self.score += FIGHTER_POINTS
+                        self.burst(f["x"], f["y"], (255, 170, 80), 22, 260)
+                        self.popup(f["x"], f["y"] - 20, f"+{FIGHTER_POINTS}")
+                    break
+        # things hit you
+        if not self.dying:
+            for r in self.rocks:
+                if r["hp"] > 0 and math.hypot(self.sx - r["x"], self.sy - r["y"]) < r["r"] + SHIP_R - 4:
+                    if self.safe_t <= 0:
+                        r["hp"] = 0
+                        self.burst(r["x"], r["y"], (170, 150, 130), 12)
+                    self.hurt()
+            for f in self.fighters:
+                if f["hp"] > 0 and abs(self.sx - f["x"]) < 34 and abs(self.sy - f["y"]) < 28:
+                    if self.safe_t <= 0:
+                        f["hp"] = 0
+                        self.burst(f["x"], f["y"], (255, 170, 80), 22, 260)
+                    self.hurt()
+            for s in self.enemy_shots:
+                if abs(s[0] - self.sx) < SHIP_R + 6 and abs(s[1] - self.sy) < SHIP_R - 4:
+                    s[0] = -100
+                    self.hurt()
+        self.rocks = [r for r in self.rocks if r["hp"] > 0 and r["x"] > -60]
+        self.fighters = [f for f in self.fighters if f["hp"] > 0 and f["x"] > -60]
+        self.shots = [s for s in self.shots if s[0] < W + 20]
+        self.enemy_shots = [s for s in self.enemy_shots if -20 < s[0] < W + 20 and HUD_H < s[1] < H]
+        if self.flight_t >= self.flight_len and not self.dying:
+            self.land_t = 0.001
+            self.enemy_shots = []
+
+    # ---------------------------------------------------------------- planet
+
+    def player_rect(self):
+        return pygame.Rect(round(self.px), round(self.py), PW, PH)
+
+    def saber_rect(self):
+        r = self.player_rect()
+        x = r.right - 6 if self.facing > 0 else r.left + 6 - SABER_REACH
+        return pygame.Rect(x, r.top - 14, SABER_REACH, PH + 8)
+
+    def on_ground_at(self, x):
+        return any(x1 <= x <= x2 for x1, x2 in self.grounds)
+
+    def update_planet(self, dt, keys):
+        if self.dying > 0:
+            self.dying -= dt
+            self.update_bolts(dt)
+            if self.dying <= 0:
+                self.after_dying()
+            return
+        self.move_player(dt, keys)
+        self.move_sith(dt)
+        if self.vader:
+            self.move_vader(dt)
+        self.update_bolts(dt)
+        self.fight()
+        for p in self.pickups:
+            p[2] += dt
+            if self.player_rect().collidepoint(p[0], p[1]) and self.health < MAX_HEALTH:
+                p[2] = 99
+                self.health += 1
+                self.popup(p[0], p[1] - 20, "+1 health", GREEN)
+        self.pickups = [p for p in self.pickups if p[2] < 12]
+        target = self.px + PW / 2 - W * 0.42
+        self.cx = lerp(self.cx, clamp(target, 0, max(0, self.world_w - W)), dt * 8)
+        if not self.clear_t:
+            if not self.sith and (self.vader is None or not self.vader.alive):
+                bonus = LEVEL_POINTS * self.level
+                self.score += bonus
+                if self.level >= LAST_LEVEL:
+                    self.say("You beat Darth Vader!", "The galaxy is free!", LEVEL_BREAK + 1)
+                elif self.level % EXTRA_LIFE_EVERY == 0 and self.lives < MAX_LIVES:
+                    self.lives += 1
+                    self.say(f"{self.planet['name']} is free!", f"+{bonus} points and an extra life", LEVEL_BREAK)
+                else:
+                    self.say(f"{self.planet['name']} is free!", f"+{bonus} points", LEVEL_BREAK)
+                self.clear_t = LEVEL_BREAK + (1 if self.level >= LAST_LEVEL else 0)
+
+    def move_player(self, dt, keys):
+        self.cool_t = max(0.0, self.cool_t - dt)
+        self.swing_t = max(0.0, self.swing_t - dt)
+        self.drop_t = max(0.0, self.drop_t - dt)
+        self.jump_buf = max(0.0, self.jump_buf - dt)
+        self.coyote = max(0.0, self.coyote - dt)
+        move = keys[pygame.K_RIGHT] - keys[pygame.K_LEFT]
+        if move:
+            self.facing = move
+            self.run_t += dt
+        self.vx = move * SPEED + self.kx
+        self.kx *= 0.86 if abs(self.kx) > 5 else 0
+        if self.standing:
+            self.coyote = 0.1
+        if self.jump_buf and self.coyote:
+            self.vy = -JUMP
+            self.jump_buf = 0.0
+            self.coyote = 0.0
+            self.standing = None
+        self.vy = min(self.vy + GRAVITY * dt, 1100)
+        old_bottom = self.py + PH
+        self.px = clamp(self.px + self.vx * dt, 0, self.world_w - PW)
+        self.py += self.vy * dt
+        # the sides of a pit
+        if self.py + PH > GROUND_Y + 4:
+            for x1, x2 in self.grounds:
+                if self.px + PW > x1 and self.px < x2:
+                    if self.px + PW / 2 < x1:
+                        self.px = x1 - PW
+                    elif self.px + PW / 2 > x2:
+                        self.px = x2
+        self.standing = None
+        bottom = self.py + PH
+        if self.vy >= 0:
+            feet = [self.px + 4, self.px + PW - 4]
+            if old_bottom <= GROUND_Y + 1 and bottom >= GROUND_Y and any(self.on_ground_at(f) for f in feet):
+                self.py = GROUND_Y - PH
+                self.vy = 0.0
+                self.standing = "ground"
+                if self.on_ground_at(self.px - 30) and self.on_ground_at(self.px + PW + 30):
+                    self.safe_x = self.px
+            elif not self.drop_t:
+                for ledge in self.ledges:
+                    if (old_bottom <= ledge.y + 1 and bottom >= ledge.y
+                            and self.px + PW - 4 > ledge.x and self.px + 4 < ledge.x + ledge.w):
+                        self.py = ledge.y - PH
+                        self.vy = 0.0
+                        self.standing = ledge
+                        break
+        if self.py > H + 60:
+            # fell into a pit: lose some health and come back at the last safe spot
+            self.hurt()
+            if not self.dying:
+                self.px, self.py, self.vy = self.safe_x, float(GROUND_Y - PH - 40), 0.0
+                self.cx = clamp(self.px - W * 0.42, 0, max(0, self.world_w - W))
+            else:
+                self.py = H + 60
+
+    def player_feet_y(self):
+        return self.py + PH
+
+    def move_sith(self, dt):
+        luke = self.player_rect()
+        lx = luke.centerx
+        for s in self.sith:
+            s.flash = max(0.0, s.flash - dt)
+            s.cool -= dt
+            s.t -= dt
+            r = s.rect()
+            dx = lx - r.centerx
+            dy = luke.bottom - r.bottom
+            near = abs(dx) < 340 and abs(dy) < 150 and not self.dying
+            level_with = abs(dy) < 60
+            step = 0.0
+            if s.kx:
+                step += s.kx * dt
+                s.kx *= 0.85
+                if abs(s.kx) < 10:
+                    s.kx = 0.0
+            if s.state == "stun":
+                if s.t <= 0:
+                    s.state = "chase"
+            elif s.state == "patrol":
+                step += s.dir * s.speed * 0.5 * dt
+                s.facing = s.dir
+                if near:
+                    s.state = "chase"
+            elif s.state == "chase":
+                if not near:
+                    s.state = "patrol"
+                else:
+                    s.facing = 1 if dx > 0 else -1
+                    if s.kind in ("thrower", "lightning"):
+                        if abs(dx) < 170:
+                            step -= s.facing * s.speed * dt
+                        elif abs(dx) > 300:
+                            step += s.facing * s.speed * dt
+                        if s.cool <= 0 and abs(dy) < 100:
+                            s.state, s.t = "windup", s.windup
+                    else:
+                        if abs(dx) > s.reach * 0.6 + r.w / 2:
+                            step += s.facing * s.speed * dt
+                        if abs(dx) < s.reach + r.w / 2 + 6 and level_with and s.cool <= 0:
+                            s.state, s.t = "windup", s.windup
+                        elif (s.kind == "assassin" and s.vy == 0 and s.cool <= 0
+                              and 110 < abs(dx) < 260 and level_with and s.floor == GROUND_Y):
+                            s.vy = -560
+                            s.vx = s.facing * 330
+                            s.cool = 1.4
+            elif s.state == "windup":
+                if s.t <= 0:
+                    if s.kind == "thrower":
+                        self.bolts.append(Bolt("saber", r.centerx + s.facing * 20, r.top + 24,
+                                               s.facing * 380, 0, s))
+                        s.state, s.t, s.cool = "throwing", 4.0, 99
+                    elif s.kind == "lightning":
+                        self.bolts.append(Bolt("lightning", r.centerx + s.facing * 26, r.top + 28,
+                                               s.facing * 430, 0, s))
+                        s.state, s.t = "rest", s.rest
+                        s.cool = max(1.3, 2.6 - self.level * 0.025)
+                    else:
+                        s.state, s.t = "swing", s.swing_len
+                        s.struck = False
+            elif s.state == "swing":
+                if not s.struck and s.saber_rect().colliderect(luke):
+                    s.struck = True
+                    self.hurt(r.centerx)
+                if s.t <= 0:
+                    s.state, s.t = "rest", s.rest
+                    s.cool = s.rest
+            elif s.state == "throwing":
+                if s.t <= 0:                 # the saber never came back
+                    s.state, s.cool = "chase", 1.0
+            elif s.state == "rest":
+                if s.t <= 0:
+                    s.state = "chase"
+            # assassins leap
+            if s.vy or s.vx:
+                s.vy += GRAVITY * dt
+                step += s.vx * dt
+                s.y += s.vy * dt
+                if s.y >= s.floor - s.h:
+                    s.y = float(s.floor - s.h)
+                    s.vy = 0.0
+                    s.vx = 0.0
+            s.walk_t += abs(step) / 40
+            s.x += step
+            if s.x < s.x1:
+                s.x, s.dir = float(s.x1), 1
+            elif s.x + s.w > s.x2:
+                s.x, s.dir = float(s.x2 - s.w), -1
+
+    def move_vader(self, dt):
+        v = self.vader
+        if not v.alive:
+            return
+        v.flash = max(0.0, v.flash - dt)
+        v.t -= dt
+        luke = self.player_rect()
+        r = v.rect()
+        dx = luke.centerx - r.centerx
+        fast = 1.25 if v.angry else 1.0
+        if v.state == "dead":
+            if random.random() < 0.4:
+                self.burst(r.x + random.uniform(0, r.w), r.y + random.uniform(0, r.h),
+                           random.choice([(255, 200, 90), RED_BLADE, WHITE]), 4, 200)
+            if v.t <= 0:
+                v.alive = False
+            return
+        if v.state == "intro":
+            if v.t <= 0:
+                v.state = "walk"
+            return
+        if v.state not in ("leap", "stun", "waiting"):
+            v.facing = 1 if dx > 0 else -1
+        v.special -= dt
+        if v.state == "walk":
+            if abs(dx) > 70:
+                v.x += v.facing * 105 * fast * dt
+                v.walk_t += 105 * fast * dt / 40
+            if abs(dx) < v.reach + 10 and abs(luke.bottom - r.bottom) < 70:
+                v.state, v.t, v.combo = "windup", 0.42 / fast, 0
+            elif v.special <= 0:
+                above = luke.bottom < GROUND_Y - 40
+                choices = ["throw", "push"] + (["leap", "leap"] if v.angry else [])
+                if above:
+                    choices = ["throw", "throw"] + (["leap"] if v.angry else [])
+                pick = random.choice(choices)
+                v.special = random.uniform(3.0, 4.5) / fast
+                if pick == "leap":
+                    v.state, v.t = "crouch", 0.4
+                else:
+                    v.state, v.t = pick + "_windup", 0.6 / fast
+        elif v.state == "windup":
+            if v.t <= 0:
+                v.state, v.t, v.struck = "slash", 0.22, False
+        elif v.state == "slash":
+            if not v.struck and v.has_saber and v.saber_rect().colliderect(luke):
+                v.struck = True
+                self.hurt(r.centerx)
+            if v.t <= 0:
+                v.combo += 1
+                if v.combo < (3 if v.angry else 2):
+                    v.state, v.t = "windup", 0.26 / fast
+                else:
+                    v.state, v.t = "rest", 0.95
+        elif v.state == "rest":
+            if v.t <= 0:
+                v.state = "walk"
+        elif v.state == "throw_windup":
+            if v.t <= 0:
+                aim = math.atan2(luke.centery - (r.top + 30), dx or 1)
+                b = Bolt("vader_saber", r.centerx + v.facing * 24, r.top + 30,
+                         math.cos(aim) * 460, math.sin(aim) * 460, v)
+                self.bolts.append(b)
+                v.has_saber = False
+                v.state, v.t = "waiting", 4.0
+        elif v.state == "waiting":
+            if v.has_saber or v.t <= 0:
+                v.has_saber = True
+                v.state, v.t = "rest", 0.5
+        elif v.state == "push_windup":
+            if v.t <= 0:
+                self.bolts.append(Bolt("push", r.centerx + v.facing * 40, 0, v.facing * 400, 0, v))
+                v.state, v.t = "rest", 0.8
+        elif v.state == "crouch":
+            if v.t <= 0:
+                v.vy = -760
+                v.vx = clamp(dx, -560, 560) / 0.87   # lands about where Luke is standing
+                v.state = "leap"
+        elif v.state == "leap":
+            v.vy += GRAVITY * dt
+            v.x += v.vx * dt
+            v.y += v.vy * dt
+            if v.y >= GROUND_Y - v.h:
+                v.y = float(GROUND_Y - v.h)
+                v.vy = v.vx = 0.0
+                r = v.rect()
+                for d in (-1, 1):
+                    self.bolts.append(Bolt("shock", r.centerx + d * 30, 0, d * 430, 0, v))
+                self.burst(r.centerx, GROUND_Y, (200, 200, 210), 24, 260)
+                v.state, v.t = "rest", 1.0
+        elif v.state == "stun":
+            if v.t <= 0:
+                v.state = "walk"
+        v.x = clamp(v.x, 0, self.world_w - v.w)
+
+    def update_bolts(self, dt):
+        for b in self.bolts:
+            b.t += dt
+            if b.kind in ("saber", "vader_saber") and not b.friendly:
+                out = 0.85 if b.kind == "saber" else 1.0
+                if b.t > out and b.owner is not None:
+                    # fly home to whoever threw it
+                    o = b.owner.rect()
+                    aim = math.atan2(o.top + 26 - b.y, o.centerx - b.x)
+                    speed = 420 if b.kind == "saber" else 520
+                    b.vx = lerp(b.vx, math.cos(aim) * speed, dt * 6)
+                    b.vy = lerp(b.vy, math.sin(aim) * speed, dt * 6)
+                    if o.inflate(10, 10).collidepoint(b.x, b.y) or b.t > 4:
+                        b.alive = False
+                        if isinstance(b.owner, Vader):
+                            b.owner.has_saber = True
+                        elif b.owner.state == "throwing":
+                            b.owner.state, b.owner.t = "rest", b.owner.rest
+                            b.owner.cool = max(1.4, 2.8 - self.level * 0.03)
+            if b.kind == "vader_saber" and b.friendly and b.owner is not None:
+                o = b.owner.rect()
+                aim = math.atan2(o.centery - b.y, o.centerx - b.x)
+                b.vx, b.vy = math.cos(aim) * 620, math.sin(aim) * 620
+            b.x += b.vx * dt
+            b.y += b.vy * dt
+            if b.kind in ("push", "shock") and b.t > 2.6:
+                b.alive = False
+            if b.kind == "lightning" and b.t > 2.2:
+                b.alive = False
+            if b.friendly and b.t > 3:
+                b.alive = False
+                if isinstance(b.owner, Vader):
+                    b.owner.has_saber = True
+            if not -100 < b.x < self.world_w + 100:
+                b.alive = False
+        self.bolts = [b for b in self.bolts if b.alive]
+
+    def damage_sith(self, s, amount, from_x):
+        s.hp -= amount
+        s.flash = 0.15
+        s.kx = 260 if s.rect().centerx > from_x else -260
+        r = s.rect()
+        self.burst(r.centerx, r.centery, RED_BLADE, 8, 180)
+        if s.hp <= 0:
+            s.alive = False
+            self.score += s.points
+            self.popup(r.centerx, r.top - 10, f"+{s.points}")
+            self.burst(r.centerx, r.centery, (60, 50, 70), 20, 220)
+            if random.random() < 0.22:
+                self.pickups.append([r.centerx, s.floor - 16, 0.0])
+        else:
+            s.state, s.t = "stun", 0.3
+
+    def damage_vader(self, amount, from_x, blockable=True):
+        v = self.vader
+        r = v.rect()
+        if blockable and v.state in ("walk", "rest") and v.has_saber and random.random() < 0.3:
+            # he caught your blade on his
+            self.burst(r.centerx + v.facing * 20, r.top + 30, (255, 240, 200), 10, 200)
+            self.popup(r.centerx, r.top - 10, "Blocked!", (255, 200, 200))
+            self.kx = -320 if from_x < r.centerx else 320
+            return
+        v.hp -= amount
+        v.flash = 0.15
+        self.burst(r.centerx, r.centery, (255, 220, 120), 10, 200)
+        if not v.angry and v.hp <= VADER_HP // 2:
+            v.angry = True
+            self.say("Vader is angry!", "Watch out - he can leap at you now", 2.2)
+            for x in (40, self.world_w - 80):
+                self.sith.append(Sith("acolyte", x, GROUND_Y, 0, self.world_w, self.level))
+        if v.hp <= 0:
+            v.hp = 0
+            v.state, v.t = "dead", 2.2
+            v.has_saber = True
+            self.score += VADER_POINTS
+            self.popup(r.centerx, r.top - 20, f"+{VADER_POINTS}")
+            self.bolts = []
+
+    def fight(self):
+        luke = self.player_rect()
+        saber = self.saber_rect() if self.swing_t > 0 else None
+        if saber:
+            for s in self.sith:
+                if s.alive and s.hit_by != self.swing_id and saber.colliderect(s.rect()):
+                    s.hit_by = self.swing_id
+                    self.damage_sith(s, 1, luke.centerx)
+            v = self.vader
+            if v and v.alive and v.state not in ("intro", "dead") and v.hit_by != self.swing_id \
+                    and saber.colliderect(v.rect()):
+                v.hit_by = self.swing_id
+                self.damage_vader(1, luke.centerx)
+        for b in self.bolts:
+            br = b.rect()
+            if not b.friendly:
+                if saber and b.deflectable and saber.colliderect(br):
+                    # knocked straight back at whoever sent it
+                    b.friendly = True
+                    b.t = 0.0
+                    if b.kind != "vader_saber":
+                        b.vx = (1 if b.vx < 0 else -1) * max(abs(b.vx), 420) * 1.2
+                        b.vy = 0
+                    self.score += DEFLECT_POINTS
+                    self.popup(br.centerx, br.top - 10, "Deflected!", (170, 220, 255))
+                    self.burst(br.centerx, br.centery, (200, 230, 255), 10, 200)
+                elif br.colliderect(luke):
+                    if b.kind in ("lightning",):
+                        b.alive = False
+                    self.hurt(br.centerx)
+            else:
+                for s in self.sith:
+                    if s.alive and br.colliderect(s.rect()):
+                        b.alive = False
+                        self.damage_sith(s, 2, br.centerx)
+                        break
+                v = self.vader
+                if b.alive and v and v.alive and v.state != "dead" and br.colliderect(v.rect()):
+                    b.alive = False
+                    v.has_saber = True
+                    self.damage_vader(3 if b.kind == "vader_saber" else 1, br.centerx, blockable=False)
+                    if v.state != "dead":
+                        v.state, v.t = "stun", 1.4
+                        self.popup(v.rect().centerx, v.rect().top - 30, "Stunned!", (170, 220, 255))
+        self.bolts = [b for b in self.bolts if b.alive]
+        self.sith = [s for s in self.sith if s.alive]
+
+    # ------------------------------------------------------------------ draw
+
+    def font(self, size):
+        if size not in self.fonts:
+            self.fonts[size] = pygame.font.Font(None, size)
+        return self.fonts[size]
+
+    def text(self, msg, size, color, pos, anchor="topleft", shadow=False):
+        if shadow:
+            surf = self.font(size).render(str(msg), True, INK)
+            rect = surf.get_rect(**{anchor: pos})
+            self.screen.blit(surf, rect.move(2, 3))
+        surf = self.font(size).render(str(msg), True, color)
+        self.screen.blit(surf, surf.get_rect(**{anchor: pos}))
+
+    def draw(self):
+        if self.state == "title":
+            self.draw_space()
+            self.draw_ship(260 + math.sin(self.time) * 30, 470 + math.sin(self.time * 1.7) * 12)
+            self.draw_title()
+        elif self.state in ("play", "won", "name", "dead"):
+            if self.phase == "flight":
+                self.draw_flight()
+            else:
+                self.draw_planet()
+            for p in self.particles:
+                x = p[0] - (self.cx if self.phase == "planet" else 0)
+                pygame.draw.circle(self.screen, p[5], (int(x), int(p[1])), 3 if p[4] > 0.3 else 2)
+            for p in self.popups:
+                x = p[0] - (self.cx if self.phase == "planet" else 0)
+                self.text(p[2], 30, p[3], (round(x), round(p[1])), "center", shadow=True)
+            self.draw_hud()
+            if self.state == "play":
+                if self.banner_t > 0:
+                    self.draw_banner()
+                if self.paused:
+                    self.dim(170)
+                    self.text("PAUSED", 80, WHITE, (W // 2, 230), "center", shadow=True)
+                    self.text("P or Esc to keep playing", 32, (210, 210, 240), (W // 2, 300), "center")
+                    self.text("Enter to give up and save your score", 28, (190, 190, 230), (W // 2, 340), "center")
+            elif self.state == "won":
+                self.draw_won()
+            elif self.state == "name":
+                self.draw_name()
+            elif self.state == "dead":
+                self.draw_over()
+
+    def draw_banner(self):
+        a = clamp(self.banner_t / 0.4, 0, 1)
+        box = pygame.Surface((W, 110), pygame.SRCALPHA)
+        box.fill((10, 8, 24, int(150 * a)))
+        self.screen.blit(box, (0, 150))
+        self.text(self.banner, 56, mix((10, 8, 24), GOLD, a), (W // 2, 190), "center", shadow=True)
+        if self.banner2:
+            self.text(self.banner2, 30, mix((10, 8, 24), WHITE, a), (W // 2, 236), "center")
+
+    # ---- space
+
+    def draw_space(self):
+        self.screen.fill((6, 6, 18))
+        for speed, size, color, stars in self.space:
+            off = self.time * speed
+            for x, y in stars:
+                sx = (x - off) % W
+                if size == 1:
+                    self.screen.set_at((int(sx), int(y)), color)
+                else:
+                    pygame.draw.circle(self.screen, color, (int(sx), int(y)), size)
+
+    def draw_orb(self, x, y, r, planet):
+        if planet["kind"] == "station":
+            pygame.draw.circle(self.screen, (120, 124, 134), (x, y), r)
+            pygame.draw.circle(self.screen, (90, 94, 104), (x, y), r, max(2, r // 10))
+            pygame.draw.line(self.screen, (70, 74, 84), (x - r, y), (x + r, y), max(2, r // 18))
+            pygame.draw.circle(self.screen, (80, 84, 94), (x - r // 3, y - r // 3), r // 4)
+            pygame.draw.circle(self.screen, (60, 64, 74), (x - r // 3, y - r // 3), r // 4, max(1, r // 20))
+            return
+        pygame.draw.circle(self.screen, planet["orb"], (x, y), r)
+        pygame.draw.circle(self.screen, mix(planet["orb"], WHITE, 0.25), (x - r // 3, y - r // 3), r // 3)
+        if r > 300:
+            return
+        shade = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
+        pygame.draw.circle(shade, (0, 0, 20, 90), (r + r // 3, r + r // 3), r)
+        mask = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
+        pygame.draw.circle(mask, (255, 255, 255, 255), (r, r), r)
+        shade.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        self.screen.blit(shade, (x - r, y - r))
+
+    def draw_flight(self):
+        self.draw_space()
+        # the planet ahead gets bigger as you get closer
+        t = clamp(self.flight_t / self.flight_len, 0, 1)
+        r = int(lerp(14, 220, t ** 2) + self.land_t * 300)
+        px = int(lerp(W + 10, W - 120, t) - self.land_t * 120)
+        self.draw_orb(px, (HUD_H + H) // 2, r, self.planet)
+        for rk in self.rocks:
+            c, s = math.cos(rk["a"]), math.sin(rk["a"])
+            pts = [(rk["x"] + x * c - y * s, rk["y"] + x * s + y * c) for x, y in rk["pts"]]
+            pygame.draw.polygon(self.screen, (120, 104, 92), pts)
+            pygame.draw.polygon(self.screen, (80, 68, 60), pts, 3)
+            pygame.draw.circle(self.screen, (96, 82, 72), (int(rk["x"] - rk["r"] * 0.3), int(rk["y"])), max(3, rk["r"] // 4))
+        for f in self.fighters:
+            self.draw_fighter(f["x"], f["y"], f["flash"] > 0)
+        for s in self.shots:
+            pygame.draw.line(self.screen, (120, 255, 120), (s[0] - 18, s[1]), (s[0], s[1]), 5)
+            pygame.draw.line(self.screen, (230, 255, 230), (s[0] - 16, s[1]), (s[0] - 2, s[1]), 2)
+        for s in self.enemy_shots:
+            d = math.hypot(s[2], s[3]) or 1
+            tail = (s[0] - s[2] / d * 16, s[1] - s[3] / d * 16)
+            pygame.draw.line(self.screen, (255, 80, 60), tail, (s[0], s[1]), 5)
+            pygame.draw.line(self.screen, (255, 220, 200), tail, (s[0], s[1]), 2)
+        if self.state == "play" and not self.dying and self.land_t < 1.2:
+            if not (self.safe_t > 0 and int(self.safe_t * 12) % 2 == 1):
+                scale = 1 - self.land_t * 0.6
+                self.draw_ship(self.sx, self.sy, scale)
+        # how far there is still to go
+        bar = pygame.Rect(W // 2 - 150, H - 22, 300, 8)
+        pygame.draw.rect(self.screen, (40, 40, 70), bar, border_radius=4)
+        pygame.draw.rect(self.screen, self.planet["orb"], (bar.x, bar.y, int(bar.w * t), bar.h), border_radius=4)
+        self.text(self.planet["name"], 22, (200, 200, 230), (bar.right + 10, bar.centery), "midleft")
+
+    def draw_ship(self, x, y, scale=1.0):
+        """Luke's starfighter, pointing right."""
+        def p(dx, dy):
+            return (x + dx * scale, y + dy * scale)
+        flame = 10 + math.sin(self.time * 40) * 4
+        pygame.draw.polygon(self.screen, (255, 160, 60), [p(-34, -6), p(-34 - flame, 0), p(-34, 6)])
+        # wings in an X: the top pair and the bottom pair
+        for d in (-1, 1):
+            pygame.draw.polygon(self.screen, (200, 200, 208), [p(-26, 2 * d), p(-6, 2 * d), p(-14, 24 * d), p(-30, 24 * d)])
+            pygame.draw.line(self.screen, (210, 60, 60), p(-26, 14 * d), p(-10, 14 * d), max(1, int(3 * scale)))
+            pygame.draw.line(self.screen, (160, 160, 170), p(-30, 24 * d), p(8, 24 * d), max(1, int(3 * scale)))
+            pygame.draw.circle(self.screen, (255, 90, 80), p(8, 24 * d), max(1, int(2 * scale)))
+        # body
+        pygame.draw.polygon(self.screen, (230, 230, 236), [p(-36, -7), p(20, -5), p(40, 0), p(20, 5), p(-36, 7)])
+        pygame.draw.line(self.screen, (210, 60, 60), p(-10, -6), p(-10, 6), max(1, int(3 * scale)))
+        pygame.draw.polygon(self.screen, (60, 70, 90), [p(-4, -6), p(12, -5), p(8, -1), p(-4, -1)])
+        pygame.draw.circle(self.screen, (60, 120, 220), p(-18, -6), max(2, int(4 * scale)))   # the little droid
+
+    def draw_fighter(self, x, y, flash):
+        wing = (230, 230, 240) if flash else (60, 64, 80)
+        pygame.draw.line(self.screen, (110, 114, 128), (x - 16, y), (x + 16, y), 5)
+        for d in (-1, 1):
+            pts = [(x + 16 * d, y - 24), (x + 22 * d, y - 12), (x + 22 * d, y + 12), (x + 16 * d, y + 24),
+                   (x + 12 * d, y + 12), (x + 12 * d, y - 12)]
+            pygame.draw.polygon(self.screen, wing, pts)
+            pygame.draw.polygon(self.screen, (130, 134, 150), pts, 2)
+        pygame.draw.circle(self.screen, (150, 154, 168) if not flash else WHITE, (int(x), int(y)), 11)
+        pygame.draw.circle(self.screen, (30, 30, 40), (int(x), int(y)), 6)
+        pygame.draw.circle(self.screen, (90, 90, 110), (int(x), int(y)), 6, 1)
+
+    # ---- planet
+
+    def draw_planet(self):
+        cam = round(self.cx)
+        sky, far = self.backdrop(self.planet)
+        self.screen.blit(sky, (0, 0))
+        x = -int(cam * 0.3) % FAR_W
+        self.screen.blit(far, (x - FAR_W, 0))
+        self.screen.blit(far, (x, 0))
+        self.draw_ground(cam)
+        for ledge in self.ledges:
+            if -ledge.w < ledge.x - cam < W:
+                self.draw_ledge(ledge, cam)
+        for p in self.pickups:
+            bob = math.sin(self.time * 4 + p[0]) * 4
+            if p[2] < 9 or int(self.time * 8) % 2:
+                pygame.draw.circle(self.screen, (120, 255, 160), (round(p[0] - cam), round(p[1] + bob)), 10)
+                pygame.draw.circle(self.screen, (220, 255, 230), (round(p[0] - cam - 3), round(p[1] + bob - 3)), 4)
+        for s in self.sith:
+            if -80 < s.x - cam < W + 80:
+                self.draw_sith(s, cam)
+        if self.vader and (self.vader.alive):
+            self.draw_vader(self.vader, cam)
+        for b in self.bolts:
+            self.draw_bolt(b, cam)
+        if self.state in ("play", "won", "name", "dead") and not self.dying:
+            if not (self.safe_t > 0 and int(self.safe_t * 12) % 2 == 1):
+                self.draw_luke(cam)
+        if self.state == "play" and not self.clear_t:
+            self.draw_pointer(cam)
+
+    def draw_ground(self, cam):
+        pl = self.planet
+        kind = pl["kind"]
+        # what is at the bottom of the gaps
+        pit = {"lava": (255, 110, 30), "ocean": (40, 70, 110), "swamp": (50, 80, 60), "clouds": None,
+               "ice": (120, 160, 200), "desert": (150, 100, 60), "forest": (30, 40, 30),
+               "station": (20, 20, 26)}[kind]
+        if pit:
+            glow = pit
+            if kind == "lava":
+                glow = mix((255, 80, 20), (255, 190, 60), 0.5 + 0.5 * math.sin(self.time * 3))
+            pygame.draw.rect(self.screen, glow, (0, H - 26, W, 26))
+        for x1, x2 in self.grounds:
+            a, b = x1 - cam, x2 - cam
+            if b < 0 or a > W:
+                continue
+            pygame.draw.rect(self.screen, pl["ground"], (a, GROUND_Y, b - a, H - GROUND_Y))
+            pygame.draw.rect(self.screen, pl["edge"], (a, GROUND_Y, b - a, 8))
+            pygame.draw.line(self.screen, mix(pl["ground"], INK, 0.3), (a, GROUND_Y), (a, H), 3)
+            pygame.draw.line(self.screen, mix(pl["ground"], INK, 0.3), (b - 1, GROUND_Y), (b - 1, H), 3)
+            if kind == "station":
+                for x in range(int(x1 // 80 * 80), int(x2), 80):
+                    if x1 <= x:
+                        pygame.draw.line(self.screen, (80, 84, 96), (x - cam, GROUND_Y + 8), (x - cam, H), 2)
+        for x, r in self.decor:
+            sx = x - cam
+            if not -20 < sx < W + 20 or not self.on_ground_at(x - 10) or not self.on_ground_at(x + 10):
+                continue
+            if kind == "desert":
+                pygame.draw.ellipse(self.screen, (190, 150, 96), (sx, GROUND_Y + 14 + r * 20, 22, 8))
+            elif kind == "ice":
+                pygame.draw.circle(self.screen, (200, 220, 240), (int(sx), int(GROUND_Y + 20 + r * 20)), 4)
+            elif kind in ("forest", "swamp"):
+                for k in range(3):
+                    pygame.draw.line(self.screen, pl["edge"], (sx + k * 4, GROUND_Y + 2), (sx + k * 4 - 3, GROUND_Y - 8 - r * 6), 2)
+            elif kind == "lava":
+                if r < 0.4:
+                    pygame.draw.line(self.screen, (255, 120, 40), (sx, GROUND_Y + 20), (sx + 18, GROUND_Y + 34), 2)
+            elif kind in ("clouds", "ocean"):
+                pygame.draw.circle(self.screen, (150, 150, 166), (int(sx), GROUND_Y + 22), 3)
+
+    def draw_ledge(self, ledge, cam):
+        pl = self.planet
+        r = pygame.Rect(ledge.x - cam, ledge.y, ledge.w, 16)
+        pygame.draw.rect(self.screen, mix(pl["ground"], INK, 0.15), r, border_radius=5)
+        pygame.draw.rect(self.screen, pl["edge"], (r.x, r.y, r.w, 5), border_radius=3)
+        if pl["kind"] in ("station", "clouds", "ocean"):
+            for k in (r.x + 20, r.right - 20):
+                pygame.draw.circle(self.screen, (120, 220, 255), (k, r.bottom + 4), 4)
+
+    def draw_blade(self, hand, angle, facing, color, length=46, width=6):
+        a = math.radians(angle)
+        tip = (hand[0] + math.cos(a) * length * facing, hand[1] + math.sin(a) * length)
+        pygame.draw.line(self.screen, mix(color, (0, 0, 0), 0.25), hand, tip, width + 4)
+        pygame.draw.line(self.screen, color, hand, tip, width)
+        pygame.draw.line(self.screen, (255, 255, 255), hand, tip, max(1, width // 3))
+        base = (hand[0] - math.cos(a) * 9 * facing, hand[1] - math.sin(a) * 9)
+        pygame.draw.line(self.screen, (170, 170, 180), base, hand, 4)
+
+    def swing_angle(self, progress):
+        """Blade angle (degrees, 0 = straight ahead, -90 = up) through a swing."""
+        return lerp(-120, 40, progress)
+
+    def draw_luke(self, cam):
+        x, y = round(self.px) - cam, round(self.py)
+        f = self.facing
+        cx = x + PW // 2
+        moving = self.standing and abs(self.vx) > 10
+        leg = math.sin(self.run_t * 14) * 7 if moving else 0
+        if not self.standing:
+            leg = 5
+        for d in (-1, 1):
+            pygame.draw.line(self.screen, (120, 100, 80), (cx + d * 4, y + 40), (cx + d * 4 + leg * d, y + 54), 6)
+            pygame.draw.rect(self.screen, (70, 50, 36), (cx + d * 4 + leg * d - 4, y + 52, 9, 6), border_radius=2)
+        pygame.draw.rect(self.screen, (238, 232, 212), (x + 3, y + 18, PW - 6, 25), border_radius=5)
+        pygame.draw.line(self.screen, (200, 192, 170), (cx, y + 19), (cx + 3 * f, y + 30), 2)
+        pygame.draw.rect(self.screen, (110, 80, 50), (x + 3, y + 36, PW - 6, 4))
+        # head
+        pygame.draw.circle(self.screen, SKIN, (cx + f, y + 11), 9)
+        pygame.draw.ellipse(self.screen, (220, 176, 92), (cx - 10, y, 20, 10))
+        pygame.draw.polygon(self.screen, (220, 176, 92), [(cx - 10 * f, y + 4), (cx - 10 * f, y + 14), (cx - 3 * f, y + 6)])
+        pygame.draw.circle(self.screen, INK, (cx + 5 * f, y + 11), 2)
+        # arm and lightsaber
+        hand = (cx + 8 * f, y + 28)
+        if self.swing_t > 0:
+            prog = 1 - self.swing_t / SABER_TIME
+            for k in range(1, 4):
+                ang = self.swing_angle(max(0.0, prog - k * 0.12))
+                a = math.radians(ang)
+                tip = (hand[0] + math.cos(a) * 46 * f, hand[1] + math.sin(a) * 46)
+                pygame.draw.line(self.screen, mix(BLUE_BLADE, (255, 255, 255), 0.3), hand, tip, max(1, 6 - k * 2))
+            angle = self.swing_angle(prog)
+        elif self.cool_t > 0:
+            angle = 40
+        else:
+            angle = -70 + math.sin(self.time * 3) * 4
+        pygame.draw.line(self.screen, SKIN, (cx + 2 * f, y + 22), hand, 5)
+        self.draw_blade(hand, angle, f, BLUE_BLADE)
+
+    def draw_sith(self, s, cam):
+        r = s.rect().move(-cam, 0)
+        f = s.facing
+        cx = r.centerx
+        robe = {"acolyte": (36, 30, 38), "thrower": (70, 20, 26), "lightning": (60, 46, 76),
+                "brute": (26, 24, 28), "assassin": (20, 20, 24)}[s.kind]
+        if s.flash > 0:
+            robe = (240, 240, 240)
+        leg = math.sin(s.walk_t * 3) * 6
+        for d in (-1, 1):
+            pygame.draw.line(self.screen, (24, 20, 24), (cx + d * 5, r.bottom - 16), (cx + d * 5 + leg * d, r.bottom), 6)
+        pygame.draw.polygon(self.screen, robe, [(cx - r.w // 2 + 3, r.top + 18), (cx + r.w // 2 - 3, r.top + 18),
+                                                 (cx + r.w // 2 + 3, r.bottom - 12), (cx - r.w // 2 - 3, r.bottom - 12)])
+        pygame.draw.line(self.screen, (120, 30, 30), (cx - r.w // 2 + 2, r.top + 34), (cx + r.w // 2 - 2, r.top + 34), 3)
+        # hood and glowing eyes
+        pygame.draw.circle(self.screen, robe, (cx, r.top + 11), 11 if s.kind != "brute" else 13)
+        pygame.draw.circle(self.screen, (14, 10, 14), (cx + 3 * f, r.top + 13), 7)
+        pygame.draw.circle(self.screen, (255, 220, 60), (cx + 6 * f, r.top + 12), 2)
+        if s.kind == "brute":
+            pygame.draw.polygon(self.screen, (90, 30, 30), [(cx - 8, r.top), (cx - 13, r.top - 9), (cx - 4, r.top + 2)])
+            pygame.draw.polygon(self.screen, (90, 30, 30), [(cx + 8, r.top), (cx + 13, r.top - 9), (cx + 4, r.top + 2)])
+        hand = (cx + 9 * f, r.top + 30)
+        if s.kind == "lightning":
+            if s.state == "windup":
+                for _ in range(3):
+                    a = random.uniform(0, math.tau)
+                    pygame.draw.line(self.screen, (200, 180, 255), hand,
+                                     (hand[0] + math.cos(a) * 14, hand[1] + math.sin(a) * 14), 2)
+            pygame.draw.line(self.screen, (200, 170, 150), (cx, r.top + 22), hand, 4)
+        elif s.kind == "thrower" and s.state == "throwing":
+            pygame.draw.line(self.screen, (200, 170, 150), (cx, r.top + 22), hand, 4)
+        else:
+            if s.state == "windup":
+                angle = -120 + math.sin(self.time * 30) * 3
+            elif s.state == "swing":
+                angle = self.swing_angle(1 - s.t / max(s.swing_len, 0.01))
+            else:
+                angle = -60
+            length = 54 if s.kind == "brute" else 44
+            self.draw_blade(hand, angle, f, RED_BLADE, length)
+            if s.kind == "brute":
+                self.draw_blade(hand, angle + 180, f, RED_BLADE, length - 12)
+        if s.state == "windup" and s.kind not in ("lightning",):
+            self.text("!", 38, (255, 90, 80), (cx, r.top - 26), "center", shadow=True)
+        if s.max_hp > 1:
+            for i in range(s.hp):
+                pygame.draw.rect(self.screen, (255, 90, 90), (cx - s.max_hp * 4 + i * 8, r.top - 12, 6, 4))
+
+    def draw_vader(self, v, cam):
+        r = v.rect().move(-cam, 0)
+        f = v.facing
+        cx = r.centerx
+        black = (240, 240, 240) if v.flash > 0 else (18, 18, 22)
+        shine = (70, 74, 90)
+        leg = math.sin(v.walk_t * 2.4) * 7
+        if v.state == "crouch":
+            r = r.move(0, 10)
+        # cape behind him
+        sway = math.sin(self.time * 2) * 4
+        pygame.draw.polygon(self.screen, (10, 10, 12), [(cx - 16, r.top + 20), (cx + 16, r.top + 20),
+                                                         (cx + 26 - f * 14 + sway, r.bottom - 4),
+                                                         (cx - 26 - f * 14 + sway, r.bottom - 4)])
+        for d in (-1, 1):
+            pygame.draw.line(self.screen, black, (cx + d * 7, r.bottom - 26), (cx + d * 7 + leg * d, r.bottom), 9)
+        pygame.draw.rect(self.screen, black, (cx - 15, r.top + 22, 30, 40), border_radius=6)
+        # chest box with lights
+        pygame.draw.rect(self.screen, (60, 60, 70), (cx - 8 + f * 2, r.top + 30, 16, 11))
+        for k, c in enumerate(((255, 60, 60), (60, 220, 90), (90, 160, 255))):
+            pygame.draw.rect(self.screen, c, (cx - 6 + f * 2 + k * 5, r.top + 33, 3, 3))
+        pygame.draw.rect(self.screen, (120, 120, 130), (cx - 15, r.top + 50, 30, 5))
+        # helmet
+        pygame.draw.circle(self.screen, black, (cx, r.top + 12), 14)
+        pygame.draw.polygon(self.screen, black, [(cx - 17, r.top + 24), (cx - 12, r.top + 8), (cx + 12, r.top + 8),
+                                                  (cx + 17, r.top + 24)])
+        pygame.draw.arc(self.screen, shine, (cx - 12, r.top, 24, 20), 0.6, 2.2, 2)
+        pygame.draw.polygon(self.screen, (40, 40, 50), [(cx + f * 2 - 9, r.top + 11), (cx + f * 2 + 9, r.top + 11),
+                                                        (cx + f * 2 + 6, r.top + 15), (cx + f * 2 - 6, r.top + 15)])
+        pygame.draw.polygon(self.screen, (60, 60, 70), [(cx + f * 3 - 4, r.top + 17), (cx + f * 3 + 4, r.top + 17),
+                                                        (cx + f * 3, r.top + 24)])
+        hand = (cx + 14 * f, r.top + 40)
+        pygame.draw.line(self.screen, black, (cx + 4 * f, r.top + 28), hand, 8)
+        if v.has_saber and v.state != "dead":
+            if v.state == "windup":
+                angle = -125
+            elif v.state == "slash":
+                angle = self.swing_angle(1 - v.t / 0.22)
+            elif v.state in ("push_windup", "throw_windup"):
+                angle = -170
+            else:
+                angle = -55
+            self.draw_blade(hand, angle, f, RED_BLADE, 58, 7)
+        if v.state == "push_windup":
+            pygame.draw.circle(self.screen, (180, 200, 255), (hand[0] + 10 * f, hand[1] - 6), 10 + int(math.sin(self.time * 30) * 4), 2)
+        if v.state in ("windup", "push_windup", "throw_windup", "crouch"):
+            self.text("!", 44, (255, 90, 80), (cx, r.top - 30), "center", shadow=True)
+        if v.state == "stun":
+            for k in range(3):
+                a = self.time * 5 + k * 2.1
+                pygame.draw.circle(self.screen, GOLD, (cx + int(math.cos(a) * 18), r.top - 8 + int(math.sin(a) * 5)), 4)
+
+    def draw_bolt(self, b, cam):
+        x, y = round(b.x - cam), round(b.y)
+        if b.kind in ("saber", "vader_saber"):
+            spin = self.time * 18
+            n = 30 if b.kind == "saber" else 38
+            color = BLUE_BLADE if b.friendly else RED_BLADE
+            dx, dy = math.cos(spin) * n / 2, math.sin(spin) * n / 2
+            pygame.draw.line(self.screen, mix(color, (0, 0, 0), 0.3), (x - dx, y - dy), (x + dx, y + dy), 9)
+            pygame.draw.line(self.screen, color, (x - dx, y - dy), (x + dx, y + dy), 5)
+            pygame.draw.line(self.screen, WHITE, (x - dx, y - dy), (x + dx, y + dy), 2)
+        elif b.kind == "lightning":
+            color = (170, 220, 255) if b.friendly else (200, 170, 255)
+            pts = []
+            for k in range(7):
+                pts.append((x - 24 + k * 8, y + random.randint(-7, 7)))
+            pygame.draw.lines(self.screen, color, False, pts, 4)
+            pygame.draw.lines(self.screen, WHITE, False, pts, 1)
+        elif b.kind == "push":
+            rr = b.rect().move(-cam, 0)
+            for k in range(3):
+                pygame.draw.arc(self.screen, (190, 210, 255), rr.inflate(k * 12, 0).move(-k * 6 * (1 if b.vx > 0 else -1), 0),
+                                -1.2 if b.vx > 0 else 1.9, 1.2 if b.vx > 0 else 4.4, 3)
+        elif b.kind == "shock":
+            rr = b.rect().move(-cam, 0)
+            pygame.draw.polygon(self.screen, (220, 220, 230), [(rr.left, rr.bottom), (rr.centerx, rr.top), (rr.right, rr.bottom)])
+            pygame.draw.polygon(self.screen, (150, 150, 170), [(rr.left, rr.bottom), (rr.centerx, rr.top), (rr.right, rr.bottom)], 2)
+
+    def draw_pointer(self, cam):
+        """An arrow at the edge of the screen pointing to the nearest Sith you can't see."""
+        targets = [s.rect().centerx for s in self.sith]
+        if not targets:
+            return
+        lx = self.px + PW / 2
+        tx = min(targets, key=lambda t: abs(t - lx))
+        if cam - 10 < tx < cam + W + 10:
+            return
+        right = tx > lx
+        x = W - 24 if right else 24
+        y = H // 2
+        bob = math.sin(self.time * 6) * 5
+        d = 1 if right else -1
+        pygame.draw.polygon(self.screen, (255, 90, 80), [(x + d * (14 + bob), y), (x - d * (6 - bob), y - 16),
+                                                          (x - d * (6 - bob), y + 16)])
+
+    # ---- HUD and screens
+
+    def draw_hud(self):
+        pygame.draw.rect(self.screen, (12, 10, 26), (0, 0, W, HUD_H))
+        pygame.draw.line(self.screen, (90, 80, 150), (0, HUD_H - 1), (W, HUD_H - 1), 2)
+        self.text(f"Level {self.level}/{LAST_LEVEL}", 32, WHITE, (14, 8))
+        self.text(f"Score {self.score}", 26, GOLD, (14, 34))
+        # health
+        for i in range(MAX_HEALTH):
+            color = (90, 220, 255) if i < self.health else (50, 50, 80)
+            pygame.draw.rect(self.screen, color, (196 + i * 26, 12, 20, 12), border_radius=3)
+        self.text(f"Lives {self.lives}", 26, (255, 170, 200), (196, 34))
+        if self.phase == "flight":
+            self.text(f"Flying to {self.planet['name']}", 28, (200, 210, 255), (W - 14, 18), "topright")
+        elif self.vader and self.vader.alive:
+            v = self.vader
+            self.text("Darth Vader", 26, (255, 150, 150), (W - 324, 8))
+            bar = pygame.Rect(W - 324, 30, 310, 14)
+            pygame.draw.rect(self.screen, (60, 20, 26), bar, border_radius=5)
+            pygame.draw.rect(self.screen, RED_BLADE, (bar.x, bar.y, int(bar.w * v.hp / VADER_HP), bar.h), border_radius=5)
+            pygame.draw.rect(self.screen, WHITE, bar, 1, border_radius=5)
+        else:
+            self.text(self.planet["name"], 28, (200, 210, 255), (W - 14, 8), "topright")
+            self.text(f"Sith left {len(self.sith)}", 26, (255, 150, 150), (W - 14, 34), "topright")
+
+    def dim(self, alpha=200):
+        shade = pygame.Surface((W, H))
+        shade.fill((8, 6, 22))
+        shade.set_alpha(alpha)
+        self.screen.blit(shade, (0, 0))
+
+    def glowing(self, msg, size, y):
+        glow = 150 + int(80 * (0.5 + 0.5 * math.sin(self.time * 3)))
+        self.text(msg, size, (glow, glow, 255), (W // 2, y), "center")
+
+    def draw_title(self):
+        self.text("JEDI JOURNEY", 104, GOLD, (W // 2, 74), "center", shadow=True)
+        self.text("Luke against the Sith", 36, (200, 210, 255), (W // 2, 128), "center")
+        lines = [
+            ("In space", "arrow keys fly - Space fires your lasers"),
+            ("Left / Right", "run on a planet"),
+            ("Up", "jump - Down drops through a ledge"),
+            ("Space", "swing your lightsaber"),
+            ("Good timing", "swing at thrown sabers and lightning to send them back"),
+            ("P / Esc", "pause"),
+        ]
+        for i, (key, what) in enumerate(lines):
+            y = 168 + i * 32
+            self.text(key, 30, GOLD, (W // 2 - 140, y), "topright")
+            self.text(what, 28, (226, 222, 240), (W // 2 - 120, y + 2))
+        self.text(f"Beat every Sith on {LAST_LEVEL - 1} planets, then face Darth Vader on the Death Star",
+                  27, (255, 170, 200), (W // 2, 372), "center")
+        if self.rankings():
+            score, level, name = self.rankings()[0]
+            self.text(f"Best so far: {score} by {name or '?'} (level {level})",
+                      26, GOLD, (W // 2, 404), "center")
+        self.glowing("Press SPACE to fly", 46, 552)
+
+    def draw_won(self):
+        self.dim(200)
+        self.text("THE GALAXY IS FREE!", 76, GOLD, (W // 2, 150), "center", shadow=True)
+        self.text("You beat Darth Vader on the Death Star.", 34, WHITE, (W // 2, 214), "center")
+        self.text("May the Force be with you, always.", 30, (200, 210, 255), (W // 2, 254), "center")
+        self.draw_ship(W // 2 + math.sin(self.time) * 60, 320)
+        self.text(f"Score  {self.score}", 56, WHITE, (W // 2, 390), "center")
+        self.glowing("Press Enter", 40, 470)
+
+    def draw_name(self):
+        self.dim(225)
+        won = self.vader is not None and not self.vader.alive
+        self.text("YOU WON!" if won else "THE SITH GOT YOU!", 64, (255, 150, 120), (W // 2, 110), "center")
+        self.text(f"Score  {self.score}", 56, WHITE, (W // 2, 180), "center")
+        self.text(f"You reached level {self.level}", 30, (210, 206, 236), (W // 2, 222), "center")
+        self.text("Your name for the leaderboard:", 30, (190, 184, 230), (W // 2, 290), "center")
+        box = pygame.Rect(W // 2 - 200, 314, 400, 58)
+        pygame.draw.rect(self.screen, (20, 18, 50), box, border_radius=8)
+        pygame.draw.rect(self.screen, GOLD, box, 2, border_radius=8)
+        cursor = "|" if int(self.time * 2) % 2 == 0 else ""
+        self.text(self.name + cursor, 42, GOLD if self.name_fresh else WHITE,
+                  (box.x + 16, box.centery), "midleft")
+        self.text("Type to change it", 26, (200, 196, 226), (W // 2, 404), "center")
+        self.text("Down arrow: another silly name", 26, (200, 196, 226), (W // 2, 432), "center")
+        self.text("Enter: save my score", 38, WHITE, (W // 2, 490), "center")
+
+    def draw_over(self):
+        self.dim(225)
+        self.text("GAME OVER", 64, (255, 150, 120), (W // 2, 70), "center")
+        self.text(f"Level {self.level}   -   {self.score} points", 34, (226, 222, 240), (W // 2, 120), "center")
+        if self.new_best:
+            self.text("A NEW BEST!", 34, GREEN, (W // 2, 156), "center")
+        shared = self.online is not None
+        self.text("Leaderboard shared with every player" if shared
+                  else "Scores saved on this device", 24, (190, 184, 230), (W // 2, 190), "center")
+        rows = self.rankings()[:MAX_RANKINGS]
+        top = 226
+        if not rows:
+            self.text("No scores yet. You are the first!", 28, GOLD, (W // 2, top + 20), "center")
+        most = max(0, len(rows) - VISIBLE_RANKINGS)
+        if self.scroll_follow and self.mine in rows:
+            self.scroll = rows.index(self.mine) - VISIBLE_RANKINGS // 2
+        self.scroll = clamp(self.scroll, 0, most)
+        mine_at = rows.index(self.mine) if self.mine in rows else -1
+        for i in range(self.scroll, min(len(rows), self.scroll + VISIBLE_RANKINGS)):
+            score, level, name = rows[i]
+            self.text(f"{i + 1}.   {name or '?'}   {score} points   (level {level})", 28,
+                      GOLD if i == mine_at else (220, 216, 236),
+                      (W // 2, top + (i - self.scroll) * 32), "center")
+        if most:
+            track = pygame.Rect(W // 2 + 260, top - 12, 6, VISIBLE_RANKINGS * 32 - 4)
+            pygame.draw.rect(self.screen, (50, 44, 100), track, border_radius=3)
+            thumb_h = max(14, track.h * VISIBLE_RANKINGS // len(rows))
+            thumb_y = track.y + (track.h - thumb_h) * self.scroll // most
+            pygame.draw.rect(self.screen, GOLD, (track.x, thumb_y, track.w, thumb_h), border_radius=3)
+            self.text("Up / Down or mouse wheel to scroll", 22, (170, 160, 220),
+                      (W // 2, top + VISIBLE_RANKINGS * 32 - 4), "center")
+        self.glowing("Press SPACE to play again", 40, 460)
+        self.text("Esc to leave" if not WEB else "Esc for the title",
+                  26, (190, 184, 230), (W // 2, 510), "center")
+
+
+async def main():
+    pygame.init()
+    pygame.display.set_caption("Jedi Journey")
+    screen = pygame.display.set_mode((W, H), 0 if WEB else pygame.SCALED)
+    clock = pygame.time.Clock()
+    game = Game(screen)
+    while True:
+        dt = min(clock.tick(FPS) / 1000, 1 / 30)
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+            if event.type == pygame.KEYDOWN:
+                game.on_key(event.key, event.unicode)
+            if event.type == pygame.MOUSEWHEEL:
+                game.on_wheel(-event.y)
+        game.update(dt, pygame.key.get_pressed())
+        game.draw()
+        pygame.display.flip()
+        await asyncio.sleep(0)      # hands control back to the browser each frame
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
