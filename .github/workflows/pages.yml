@@ -49,13 +49,13 @@ jobs:
           mkdir -p /tmp/web/steal-a-cat
           cp steal-a-cat/steal_a_cat.py /tmp/web/steal-a-cat/main.py
           python -m pygbag --build --title "Steal a Cat" /tmp/web/steal-a-cat
-          mkdir -p /tmp/web/jedi-journey
-          cp jedi-journey/jedi_journey.py /tmp/web/jedi-journey/main.py
-          python -m pygbag --build --title "Jedi Journey" /tmp/web/jedi-journey
+          mkdir -p /tmp/web/comet-knight
+          cp comet-knight/comet_knight.py /tmp/web/comet-knight/main.py
+          python -m pygbag --build --title "Comet Knight" /tmp/web/comet-knight
       - name: Put the home page and the games together
         run: |
           mkdir _site
-          cp index.html CNAME .nojekyll _site/
+          cp index.html privacy.html ads.txt CNAME .nojekyll _site/
           cp -r biocraft _site/biocraft
           cp -r alien-boom-boom/build/web _site/alien-boom-boom
           cp -r /tmp/web/the-tower/build/web _site/the-tower
@@ -65,7 +65,7 @@ jobs:
           cp -r /tmp/web/track-of-doom/build/web _site/track-of-doom
           cp -r /tmp/web/castle-keys/build/web _site/castle-keys
           cp -r /tmp/web/steal-a-cat/build/web _site/steal-a-cat
-          cp -r /tmp/web/jedi-journey/build/web _site/jedi-journey
+          cp -r /tmp/web/comet-knight/build/web _site/comet-knight
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

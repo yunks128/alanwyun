@@ -13,12 +13,9 @@ drawn with code. It is our science project, with a game in it:
 2. **What is Biocraft?** Says what the page is and links to the parts below.
 3. **The game:** plant a field and bring the butterflies back.
 4. **Our project:** the problem and our question, what we learned, our idea
-   (the Biocraft Starter Kit) and how we tested it, and who we told.
+   (the Biocraft Starter Kit), and spreading the word.
 5. **You can help:** what to do at home and the plants in our kit.
 6. **Team French Cat**
-
-Boxes with a dashed yellow border (`<span class="edit">`) are spots for the team
-to fill in.
 
 ## The game
 

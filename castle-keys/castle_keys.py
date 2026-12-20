@@ -1249,7 +1249,7 @@ class Game:
         self.text("THE CASTLE HAS FALLEN!", 64, (255, 150, 120), (W // 2, 110), "center")
         self.text(f"Score  {self.score}", 56, WHITE, (W // 2, 180), "center")
         self.text(f"Level {self.level}, {self.zapped} words zapped", 30, (210, 206, 236), (W // 2, 222), "center")
-        self.text("Your name for the leaderboard:", 30, (190, 184, 230), (W // 2, 290), "center")
+        self.text("Pick a nickname (not your real name):", 30, (190, 184, 230), (W // 2, 290), "center")
         box = pygame.Rect(W // 2 - 200, 314, 400, 58)
         pygame.draw.rect(self.screen, (26, 20, 60), box, border_radius=8)
         pygame.draw.rect(self.screen, GOLD, box, 2, border_radius=8)

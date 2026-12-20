@@ -1192,7 +1192,7 @@ class Game:
         self.text(f"Score  {self.score}", 52, WHITE, (W // 2, 230), "center")
         self.text(f"level {self.level},  {int(self.far / PX_PER_M)} m,  {self.coins} coins,  {self.crashes} crashes",
                   27, (200, 190, 210), (W // 2, 272), "center")
-        self.text("Your name for the leaderboard:", 28, (180, 170, 190), (W // 2, 370), "center")
+        self.text("Pick a nickname (not your real name):", 28, (180, 170, 190), (W // 2, 370), "center")
         box = pygame.Rect(W // 2 - 190, 394, 380, 56)
         pygame.draw.rect(self.screen, (30, 16, 38), box, border_radius=8)
         pygame.draw.rect(self.screen, GOLD, box, 2, border_radius=8)

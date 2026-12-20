@@ -916,7 +916,7 @@ class Game:
         self.text(title, 72, color, (W // 2, 130), "center")
         self.text(detail, 30, (230, 230, 240), (W // 2, 188), "center")
         self.text(f"Score: {self.score}", 48, (255, 255, 255), (W // 2, 240), "center")
-        self.text("Your name for the rankings:", 28, (170, 170, 190), (W // 2, 300), "center")
+        self.text("Pick a nickname (not your real name):", 28, (170, 170, 190), (W // 2, 300), "center")
         box = pygame.Rect(W // 2 - 190, 324, 380, 56)
         pygame.draw.rect(self.screen, (30, 26, 48), box, border_radius=8)
         pygame.draw.rect(self.screen, (255, 225, 110), box, 2, border_radius=8)

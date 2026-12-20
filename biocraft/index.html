@@ -165,13 +165,6 @@
     .question strong { display: block; font-size: .8rem; letter-spacing: 1px; text-transform: uppercase; color: #b8f08c; }
     .question p { margin: 4px 0 0; font-size: 1.15rem; }
 
-    .edit {
-      display: inline-block;
-      padding: 0 6px;
-      border: 2px dashed rgba(255, 217, 61, .7);
-      color: var(--gold);
-      font-size: .9em;
-    }
     .note { margin: 10px 0 0; font-size: .9rem; color: var(--muted); }
 
     ul.facts { margin: 0; padding-left: 1.2em; }
@@ -545,7 +538,7 @@
                   <h3 id="over-title">Two years later…</h3>
                   <p id="over-text"></p>
                   <form id="save-form" class="save">
-                    <label for="save-name">Your name for the rankings</label>
+                    <label for="save-name">Pick a nickname (not your real name)</label>
                     <div class="save-row">
                       <input id="save-name" maxlength="16" autocomplete="nickname" required>
                       <button class="btn" id="save" type="submit">Save</button>
@@ -601,20 +594,8 @@
           <li>Wild plants that grow here feed the bugs that live here. Many caterpillars eat only 1 or 2 kinds of plants.</li>
           <li>Small patches that are far apart are hard for animals to use. One long, connected strip works better.</li>
           <li>Weeds from other places grow fast. They push out the plants that belong here.</li>
-          <li><span class="edit">edit: add a fact from your own research</span></li>
         </ul>
         <div class="cards" data-cards="research"></div>
-        <h3>People we talked to</h3>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Who</th><th>Job</th><th>What we learned</th></tr></thead>
-            <tbody>
-              <tr><td><span class="edit">name</span></td><td>Protects wild land near us</td><td><span class="edit">key idea</span></td></tr>
-              <tr><td><span class="edit">name</span></td><td>Sells plants that grow here</td><td><span class="edit">key idea</span></td></tr>
-              <tr><td><span class="edit">name</span></td><td>Science teacher</td><td><span class="edit">key idea</span></td></tr>
-            </tbody>
-          </table>
-        </div>
       </div>
     </section>
 
@@ -623,22 +604,12 @@
         <span class="tag">🔬 Our project · Part 3</span>
         <h2>Our idea: a Biocraft Starter Kit</h2>
         <p>Seed packs of plants that grow here, plus a map that shows where gardens could link up into one long
-          path for butterflies. <span class="edit">edit</span></p>
+          path for butterflies.</p>
         <div class="cards" data-cards="solution"></div>
         <div class="steps">
           <div class="step">
             <h3>What we built</h3>
-            <p>The first kit, and the game on this page, to show why picking the right plant matters.
-              <span class="edit">photo or model</span></p>
-          </div>
-          <div class="step">
-            <h3>How we tested it</h3>
-            <p>We asked <span class="edit">#</span> people to play the game. Then we asked which plants they would grow.
-              <span class="edit">results</span></p>
-          </div>
-          <div class="step">
-            <h3>How we made it better</h3>
-            <p>Testers told us <span class="edit">feedback</span>, so we changed <span class="edit">what changed</span>.</p>
+            <p>The first kit, and the game on this page, to show why picking the right plant matters.</p>
           </div>
         </div>
       </div>
@@ -647,13 +618,8 @@
     <section class="layer deepstone" id="share">
       <div class="panel">
         <span class="tag">🔬 Our project · Part 4</span>
-        <h2>Who we told</h2>
+        <h2>Spreading the word</h2>
         <div class="count"><b id="played">0</b> <span id="played-label">games played on this computer</span></div>
-        <ul class="facts">
-          <li>We showed it at <span class="edit">school / library / club</span></li>
-          <li>We sent our kit to <span class="edit">expert or group</span> to hear what they think</li>
-          <li><span class="edit">next place to share</span></li>
-        </ul>
         <div class="cards" data-cards="share"></div>
       </div>
     </section>
@@ -676,7 +642,7 @@
           <li><b>Bush sunflower</b>: bright yellow flowers that bees love.</li>
           <li><b>Narrowleaf milkweed</b>: food for monarch butterfly caterpillars.</li>
         </ul>
-        <p class="note">Ask a local native plant nursery which seeds are best for your yard. <span class="edit">edit</span></p>
+        <p class="note">Ask a local native plant nursery which seeds are best for your yard.</p>
       </div>
     </section>
 
@@ -685,7 +651,6 @@
         <span class="tag">🐱 The team</span>
         <h2>Team French Cat</h2>
         <p>We made this for FIRST LEGO League Challenge BIOGLOW 2026–27. We drew all the block art with code.</p>
-        <p><span class="edit">edit: team members and what each person did</span></p>
         <div class="cards" data-cards="team"></div>
       </div>
     </section>
@@ -1628,7 +1593,7 @@
             const fx = 6 + (Math.sin(t * 0.8) * 0.5 + 0.5) * (reach - 6);
             drawSprite(g, SPRITES.fly, fx, 10 + Math.sin(t * 3) * 3, Math.floor(t * 8) % 2);
           } },
-        { title: "Telling people", text: "We tell friends, family, and experts what we learned, so more people can help.",
+        { title: "Telling people", text: "We tell friends and family what we learned, so more people can help.",
           draw(g, t) {
             sky(g);
             g.fillStyle = "#fff"; g.fillRect(4, 3, 24, 14); g.fillRect(8, 17, 4, 2); g.fillRect(8, 19, 2, 1);

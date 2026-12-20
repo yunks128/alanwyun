@@ -679,7 +679,7 @@ class App:
     def type_name(self):
         """Phones have no keyboard for the game, so ask with the browser's own text box."""
         from platform import window
-        name = window.prompt("Your pilot name:", self.name)
+        name = window.prompt("Pick a nickname (not your real name):", self.name)
         if name:
             self.name = str(name).strip()[:MAX_NAME_LEN]
             self.name_fresh = False
@@ -972,7 +972,7 @@ class App:
         self.text("GAME OVER", (WIDTH // 2, 120), self.big_font, RED)
         self.text(f"Score: {self.game.score}     Level: {self.game.level}", (WIDTH // 2, 200))
         self.text(f"+{self.earned} coins", (WIDTH // 2, 240), color=YELLOW)
-        self.text("Your pilot name:", (WIDTH // 2, 320))
+        self.text("Pick a nickname (not your real name):", (WIDTH // 2, 320))
         box = pygame.Rect(110, 345, 380, 56)
         pygame.draw.rect(self.screen, NAVY, box, border_radius=10)
         pygame.draw.rect(self.screen, CYAN, box, 2, border_radius=10)

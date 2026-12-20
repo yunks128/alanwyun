@@ -1062,7 +1062,7 @@ class Game:
         self.text("THE RAVENS GOT YOU", 72, (236, 92, 104), (W // 2, 116), "center")
         self.text(f"You lasted to wave {self.wave}", 30, (214, 206, 212), (W // 2, 172), "center")
         self.text(f"Score  {self.score}", 48, BONE, (W // 2, 224), "center")
-        self.text("Your name for the leaderboard:", 28, (166, 150, 160), (W // 2, 288), "center")
+        self.text("Pick a nickname (not your real name):", 28, (166, 150, 160), (W // 2, 288), "center")
         box = pygame.Rect(W // 2 - 190, 312, 380, 56)
         pygame.draw.rect(self.screen, (28, 20, 26), box, border_radius=8)
         pygame.draw.rect(self.screen, (255, 214, 120), box, 2, border_radius=8)

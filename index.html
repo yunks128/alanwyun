@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Alan's World</title>
   <meta name="description" content="Games made by Alan, for Alan and his friends.">
+  <!-- connects the site to AdSense; it shows no ads and loads nothing -->
+  <meta name="google-adsense-account" content="ca-pub-1318681834389933">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌍</text></svg>">
   <style>
     * { box-sizing: border-box; }
@@ -78,7 +80,7 @@
     .doom { background: linear-gradient(160deg, #ff5a4e, #3a0f2e); }
     .keys { background: linear-gradient(160deg, #ffb84d, #6a3cc8); }
     .cat { background: linear-gradient(160deg, #ff9ec4, #3a2a7a); }
-    .jedi { background: linear-gradient(160deg, #3a3f8f, #07061a); }
+    .comet { background: linear-gradient(160deg, #3a3f8f, #07061a); }
     .bio { background: linear-gradient(160deg, #8fd0ff 0%, #6db04a 55%, #7a4b22 100%); }
     .game svg.pixel { shape-rendering: crispEdges; }
 
@@ -95,6 +97,15 @@
       text-shadow: 0 2px 0 rgba(0, 0, 0, .25);
     }
 
+    .game h2:has(+ .tagline) { margin-bottom: 6px; }
+
+    .tagline {
+      margin: 0 0 14px;
+      font-size: .95rem;
+      line-height: 1.35;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
+    }
+
     .play {
       display: inline-block;
       padding: 8px 22px;
@@ -102,6 +113,13 @@
       background: #fff;
       color: #1b1447;
       font-weight: bold;
+    }
+
+    .needs {
+      display: block;
+      margin-top: 12px;
+      font-size: .85rem;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
     }
 
     .ranking {
@@ -161,6 +179,35 @@
 
     .ranking .bio-extra { margin-top: 8px; font-size: .82rem; }
 
+    .about {
+      width: 100%;
+      max-width: 1180px;
+      margin-top: 56px;
+    }
+
+    .about h2 { margin: 0 0 20px; color: #ffd93d; }
+
+    .about-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+      gap: 20px;
+      text-align: left;
+    }
+
+    .about article {
+      padding: 18px 20px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, .08);
+      border: 2px solid rgba(255, 255, 255, .18);
+    }
+
+    .about .intro { margin-bottom: 40px; }
+
+    .about h3 { margin: 0 0 8px; font-size: 1.1rem; }
+    .about p { margin: 0 0 10px; font-size: .95rem; line-height: 1.5; color: #e6e1ff; }
+    .about p:last-child { margin-bottom: 0; }
+    .about a, footer a { color: #ffd93d; }
+
     footer {
       margin-top: auto;
       padding-top: 48px;
@@ -196,7 +243,9 @@
         </g>
       </svg>
       <h2>Biocraft</h2>
+      <p class="tagline">Plant a field and bring the butterflies back.</p>
       <span class="play">▶ Play</span>
+      <span class="needs">👆 Keyboard or touch</span>
     </a>
     <section class="ranking bio-best" data-board="biocraft-scores" data-level="animals" data-most="animals">
       <h3>🦋 Top habitats</h3>
@@ -216,7 +265,9 @@
         <rect x="24" y="106" width="72" height="8" rx="4" fill="#1b1447" opacity=".35"/>
       </svg>
       <h2>The Tower</h2>
+      <p class="tagline">Climb 50 stories of ghosts and lava.</p>
       <span class="play">▶ Play</span>
+      <span class="needs">⌨️ Needs a keyboard</span>
     </a>
     <section class="ranking" data-board="tower-scores" data-level="story">
       <h3>🏆 Top climbers</h3>
@@ -238,7 +289,9 @@
         <path d="M48 86q12 9 24 0" fill="none" stroke="#1b1447" stroke-width="4" stroke-linecap="round"/>
       </svg>
       <h2>Alien Boom Boom</h2>
+      <p class="tagline">Blast aliens and beat the bosses.</p>
       <span class="play">▶ Play</span>
+      <span class="needs">⌨️ Needs a keyboard</span>
     </a>
     <section class="ranking" data-board="scores" data-level="level">
       <h3>🏆 Top pilots</h3>
@@ -260,7 +313,9 @@
         <path d="M10 26l8 8" stroke="#ffd93d" stroke-width="9" stroke-linecap="round"/>
       </svg>
       <h2>Junkyard Nights</h2>
+      <p class="tagline">Fight off purple blobs with your sword.</p>
       <span class="play">▶ Play</span>
+      <span class="needs">⌨️ Needs a keyboard</span>
     </a>
     <section class="ranking" data-board="junkyard-scores" data-level="wave">
       <h3>🏆 Top scavengers</h3>
@@ -283,7 +338,9 @@
         <path d="M60 56l-7 10h14z" fill="#ff5a5a"/>
       </svg>
       <h2>Ravens from the Underworld</h2>
+      <p class="tagline">Aim your rockets up and keep moving.</p>
       <span class="play">▶ Play</span>
+      <span class="needs">⌨️ Needs a keyboard</span>
     </a>
     <section class="ranking" data-board="ravens-scores" data-level="wave">
       <h3>🏆 Top shooters</h3>
@@ -311,7 +368,9 @@
         <path d="M52 56l-8-10M68 56l8-10" stroke="#8b5a2b" stroke-width="5" stroke-linecap="round"/>
       </svg>
       <h2>Tree Jumper</h2>
+      <p class="tagline">Bounce up the jungle and don't fall.</p>
       <span class="play">▶ Play</span>
+      <span class="needs">⌨️ Needs a keyboard</span>
     </a>
     <section class="ranking" data-board="tree-jumper-scores" data-level="height" data-unit="m">
       <h3>🏆 Top jumpers</h3>
@@ -334,7 +393,9 @@
         <path d="M70 52h3M70 72h3M91 52h3M91 72h3" stroke="#14101a" stroke-width="5"/>
       </svg>
       <h2>Track of Doom</h2>
+      <p class="tagline">Race a track with no barriers.</p>
       <span class="play">▶ Play</span>
+      <span class="needs">⌨️ Needs a keyboard</span>
     </a>
     <section class="ranking" data-board="track-of-doom-scores" data-level="level">
       <h3>🏆 Top racers</h3>
@@ -359,7 +420,9 @@
         <path d="M66 72l5-10" stroke="#784828" stroke-width="3" stroke-linecap="round"/>
       </svg>
       <h2>Castle Keys</h2>
+      <p class="tagline">Type fast to save your castle.</p>
       <span class="play">▶ Play</span>
+      <span class="needs">⌨️ Needs a keyboard</span>
     </a>
     <section class="ranking" data-board="castle-keys-scores" data-level="level">
       <h3>🏆 Top typists</h3>
@@ -391,7 +454,9 @@
         <path d="M54 56l6 6" stroke="#ffd93d" stroke-width="4" stroke-linecap="round"/>
       </svg>
       <h2>Steal a Cat</h2>
+      <p class="tagline">Sneak past the guards and bring cats home.</p>
       <span class="play">▶ Play</span>
+      <span class="needs">⌨️ Needs a keyboard</span>
     </a>
     <section class="ranking" data-board="steal-a-cat-scores" data-level="level">
       <h3>🏆 Top cat thieves</h3>
@@ -400,40 +465,98 @@
     </div>
 
     <div class="game-col">
-    <a class="game jedi" href="jedi-journey/">
+    <a class="game comet" href="comet-knight/">
       <svg viewBox="0 0 120 120" aria-hidden="true">
         <circle cx="16" cy="18" r="1.5" fill="#fff"/><circle cx="58" cy="10" r="1.2" fill="#fff"/>
-        <circle cx="104" cy="30" r="1.5" fill="#fff"/><circle cx="84" cy="8" r="1" fill="#fff"/>
-        <circle cx="96" cy="22" r="14" fill="#e2b064"/>
-        <path d="M8 34h22l8 4-8 4H8z" fill="#e6e6ec"/>
-        <path d="M10 34l4-8h6l-2 8zM10 42l4 8h6l-2-8z" fill="#c8c8d0"/>
-        <path d="M0 96h120v24H0z" fill="#e0b874"/>
-        <path d="M0 96h120v4H0z" fill="#f6d696"/>
-        <path d="M30 96l-2-16M36 96l2-16" stroke="#786450" stroke-width="5" stroke-linecap="round"/>
-        <rect x="24" y="58" width="18" height="24" rx="5" fill="#eee8d4"/>
-        <rect x="24" y="74" width="18" height="4" fill="#6e5032"/>
-        <circle cx="34" cy="50" r="9" fill="#fad6b4"/>
-        <path d="M24 48a10 8 0 0 1 20-2l-6-2-8 3z" fill="#dcb05c"/>
-        <path d="M42 70l26-30" stroke="#6eb4ff" stroke-width="6" stroke-linecap="round"/>
-        <path d="M42 70l26-30" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
-        <path d="M86 96l2-16M94 96l-2-16" stroke="#18141c" stroke-width="5" stroke-linecap="round"/>
-        <path d="M80 82l4-26h12l4 26z" fill="#24202a"/>
-        <circle cx="90" cy="50" r="9" fill="#24202a"/>
-        <circle cx="87" cy="51" r="1.6" fill="#ffd83c"/>
-        <path d="M80 68L60 42" stroke="#ff4646" stroke-width="6" stroke-linecap="round"/>
-        <path d="M80 68L60 42" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="106" cy="44" r="1.5" fill="#fff"/><circle cx="20" cy="50" r="1.2" fill="#fff"/>
+        <path d="M92 20L50 12l34 18z" fill="#78e6ff" opacity=".6"/>
+        <circle cx="94" cy="26" r="11" fill="#ffd65a"/>
+        <path d="M0 98h120v22H0z" fill="#54407f"/><path d="M0 98h120v4H0z" fill="#8d74c4"/>
+        <path d="M44 62l-28-4 4 12 24-2z" fill="#ff783c"/>
+        <path d="M46 98V84M58 98V84" stroke="#1e6e78" stroke-width="7" stroke-linecap="round"/>
+        <rect x="38" y="60" width="28" height="28" rx="7" fill="#28aaa0"/>
+        <path d="M52 66l6 8-6 8-6-8z" fill="#ffd65a"/>
+        <path d="M56 30L30 22l10 18z" fill="#ffd65a"/>
+        <circle cx="52" cy="45" r="16" fill="#28aaa0"/>
+        <circle cx="55" cy="46" r="11.5" fill="#fad6b4" stroke="#c8f0ff" stroke-width="2"/>
+        <circle cx="60" cy="46" r="2.2" fill="#1b1447"/>
+        <path d="M71 70l16-24 11-8-2 13-18 24z" fill="#78ebe1"/><path d="M71 70l16-24 11-8z" fill="#d8fffb"/>
+        <path d="M66 67l14 10" stroke="#ffd65a" stroke-width="5" stroke-linecap="round"/>
       </svg>
-      <h2>Jedi Journey</h2>
+      <h2>Comet Knight</h2>
+      <p class="tagline">Fly from planet to planet and battle raiders.</p>
       <span class="play">▶ Play</span>
+      <span class="needs">⌨️ Needs a keyboard</span>
     </a>
-    <section class="ranking" data-board="jedi-journey-scores" data-level="level">
-      <h3>🏆 Top Jedi</h3>
+    <section class="ranking" data-board="comet-knight-scores" data-level="level">
+      <h3>🏆 Top comet knights</h3>
       <p class="note">Loading rankings…</p>
     </section>
     </div>
   </main>
 
-  <footer>Made by Alan 🚀</footer>
+  <section class="about">
+    <h2>About Alan's World</h2>
+    <article class="intro">
+      <p>Alan's World is a collection of free games made by Alan for friends, and for anyone else who likes games. There is a tower to climb, a castle to defend by typing, a butterfly field to plant, and plenty of things to dodge.</p>
+      <p>Most of the games are written in Python with a toolkit called pygame, and then turned into web pages so they run in your browser. There is nothing to install and no account to make. Finish a game, pick a nickname, and see if you can get onto the leaderboard.</p>
+    </article>
+    <h2>About the games</h2>
+    <div class="about-list">
+      <article>
+        <h3><a href="biocraft/">Biocraft</a></h3>
+        <p>Plant a field of native California plants and bring the butterflies back. You get 7 blocks a season for 8 seasons, and the right mix of plants, rocks and bare dirt makes bees, birds and lizards move in. It is also our FIRST LEGO League science project about the Palos Verdes blue butterfly.</p>
+        <p><strong>How to play:</strong> Pick a block with keys 1 to 6, then tap the field, or use the arrow keys and Enter.</p>
+      </article>
+      <article>
+        <h3><a href="the-tower/">The Tower</a></h3>
+        <p>Climb 50 stories of ghosts, lava pools and flamethrowers. One touch ends the run unless you bought a shield. The shop opens after every story, with sword upgrades, laser guns and shields.</p>
+        <p><strong>How to play:</strong> Left and Right to move, Up to jump, Space to attack, Q to swap weapons, P to pause.</p>
+      </article>
+      <article>
+        <h3><a href="alien-boom-boom/">Alien Boom Boom</a></h3>
+        <p>Aliens park at the top of the screen and shoot red lasers at your rocket. You have three lives. Every third level has a boss that drops coins to spend in the shop.</p>
+        <p><strong>How to play:</strong> Arrow keys to move, Space to shoot, B to fire a bomb, Esc for the menu.</p>
+      </article>
+      <article>
+        <h3><a href="junkyard/">Junkyard Nights</a></h3>
+        <p>The gate is locked and purple blobs are crawling out of the dark. Clear each wave with your sword, and pick up bombs, longer swords and faster swords along the way.</p>
+        <p><strong>How to play:</strong> Arrow keys to walk, Space to swing, B to set off a bomb, P to pause.</p>
+      </article>
+      <article>
+        <h3><a href="ravens/">Ravens from the Underworld</a></h3>
+        <p>Ravens climb out of a burning hole and drop pellets when they are right above you. Your rocket only fires straight up, so get under them, shoot, and move. Pick an upgrade after every wave.</p>
+        <p><strong>How to play:</strong> Left and Right to run, Space to fire, P to pause.</p>
+      </article>
+      <article>
+        <h3><a href="tree-jumper/">Tree Jumper</a></h3>
+        <p>You are a monkey who never stops bouncing. Climb from branch to branch, grab bananas, and dodge birds, hawks and comets. Don't fall, because the tigers below are hungry.</p>
+        <p><strong>How to play:</strong> Left and Right to steer. The monkey jumps on its own. P to pause.</p>
+      </article>
+      <article>
+        <h3><a href="track-of-doom/">Track of Doom</a></h3>
+        <p>Race along an endless track floating over the void, with no barriers. Watch for sharp turns, spikes and smashers. Falling costs you time, and every new level puts more time on the clock.</p>
+        <p><strong>How to play:</strong> Up to speed up, Down to brake, Left and Right to steer, Space to jump, P to pause.</p>
+      </article>
+      <article>
+        <h3><a href="castle-keys/">Castle Keys</a></h3>
+        <p>Words are falling onto your castle! Type each one before it lands and the wizard zaps it. The words start at three letters and get longer and trickier, so it is good practice for learning the keyboard.</p>
+        <p><strong>How to play:</strong> Type the letters you see. Backspace lets go of a word, Esc pauses.</p>
+      </article>
+      <article>
+        <h3><a href="steal-a-cat/">Steal a Cat</a></h3>
+        <p>Sneak up the platforms, get past the guards, and carry the cats home. You can stack lots of cats on your head for a bonus, but if you get caught they all run back. There are 100 levels and you have 3 lives.</p>
+        <p><strong>How to play:</strong> Left and Right to run, Up to jump, Down to drop, Space to swing your sword, P to pause.</p>
+      </article>
+      <article>
+        <h3><a href="comet-knight/">Comet Knight</a></h3>
+        <p>Fly from planet to planet through asteroids and enemy fighters, then land and beat every raider with your crystal sword. Swing at the right moment to knock their attacks back. There are 50 levels.</p>
+        <p><strong>How to play:</strong> Arrow keys to move, Space to fire or swing, P to pause.</p>
+      </article>
+    </div>
+  </section>
+
+  <footer>Made by Alan 🚀 · <a href="privacy.html">Privacy</a></footer>
 
   <script>
     // The games save their rankings in a shared online database; show the top 20 of each here.
@@ -462,6 +585,10 @@
       return [...best.values()];
     }
 
+    // Huge scores (a Ravens cheat reaches a quadrillion) are shortened so the name still fits.
+    const short = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+    const tidy = n => n >= 1e7 ? short.format(n) : n.toLocaleString();
+
     function el(tag, className, text) {
       const node = document.createElement(tag);
       if (className) node.className = className;
@@ -486,11 +613,11 @@
         const list = document.createElement("ol");
         rows.forEach((row, i) => {
           const item = document.createElement("li");
-          const score = el("span", "score", row.score.toLocaleString());
+          const score = el("span", "score", tidy(row.score));
           const unit = section.dataset.unit;   // e.g. "512 m" rather than "height 512"
           const most = section.dataset.most;   // e.g. "🦋 5 animals"
           score.append(el("span", "where", most ? `🦋 ${row[most] || 0} ${most}`
-            : unit ? `${row.level} ${unit}` : `${section.dataset.level} ${row.level}`));
+            : unit ? `${row.level} ${unit}` : `${section.dataset.level} ${row.level >= 1e7 ? tidy(row.level) : row.level}`));
           item.append(el("span", "place", `${i + 1}.`), el("span", "name", String(row.name || "?")), score);
           list.append(item);
         });

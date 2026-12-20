@@ -122,7 +122,7 @@
         }
       }
     },
-    "jedi-journey-scores": {
+    "comet-knight-scores": {
       ".read": true,
       ".indexOn": [
         "score"
