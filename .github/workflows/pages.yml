@@ -49,9 +49,9 @@ jobs:
           mkdir -p /tmp/web/steal-a-cat
           cp steal-a-cat/steal_a_cat.py /tmp/web/steal-a-cat/main.py
           python -m pygbag --build --title "Steal a Cat" /tmp/web/steal-a-cat
-          mkdir -p /tmp/web/comet-knight
-          cp comet-knight/comet_knight.py /tmp/web/comet-knight/main.py
-          python -m pygbag --build --title "Comet Knight" /tmp/web/comet-knight
+          mkdir -p /tmp/web/quest-to-save-the-galaxy
+          cp quest-to-save-the-galaxy/save_the_galaxy.py /tmp/web/quest-to-save-the-galaxy/main.py
+          python -m pygbag --build --title "Quest to Save the Galaxy" /tmp/web/quest-to-save-the-galaxy
       - name: Put the home page and the games together
         run: |
           mkdir _site
@@ -65,7 +65,14 @@ jobs:
           cp -r /tmp/web/track-of-doom/build/web _site/track-of-doom
           cp -r /tmp/web/castle-keys/build/web _site/castle-keys
           cp -r /tmp/web/steal-a-cat/build/web _site/steal-a-cat
-          cp -r /tmp/web/comet-knight/build/web _site/comet-knight
+          cp -r /tmp/web/quest-to-save-the-galaxy/build/web _site/quest-to-save-the-galaxy
+          # the game used to be called Comet Knight: send its old address to the new one
+          mkdir _site/comet-knight
+          printf '%s\n' '<!DOCTYPE html><meta charset="utf-8"><title>Quest to Save the Galaxy</title>' \
+            '<link rel="canonical" href="/quest-to-save-the-galaxy/">' \
+            '<meta http-equiv="refresh" content="0; url=/quest-to-save-the-galaxy/">' \
+            '<p>This game is now <a href="/quest-to-save-the-galaxy/">Quest to Save the Galaxy</a>.</p>' \
+            > _site/comet-knight/index.html
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

@@ -1,4 +1,4 @@
-# Comet Knight
+# Quest to Save the Galaxy
 
 Fly Nova's comet ship from planet to planet and beat the raiders with your crystal sword.
 
@@ -9,7 +9,7 @@ swords and lightning straight back at whoever sent them.
 
 There are **50 levels**. Level 50 is **the Raider Fortress**, where **the Raider King** waits.
 
-**Play in the browser:** https://alanwyun.com/comet-knight/
+**Play in the browser:** https://alanwyun.com/quest-to-save-the-galaxy/
 
 ## Controls
 
@@ -77,5 +77,5 @@ https://alanwyun.com. The database rules are in `firebase-rules.json` in the top
 
 ```
 pip install -r requirements.txt
-python comet_knight.py
+python save_the_galaxy.py
 ```

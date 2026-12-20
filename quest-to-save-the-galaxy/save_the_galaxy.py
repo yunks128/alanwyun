@@ -1,4 +1,4 @@
-"""Comet Knight - fly Nova's comet ship from planet to planet and beat the raiders with your crystal sword.
+"""Quest to Save the Galaxy - fly Nova's comet ship from planet to planet and beat the raiders with your crystal sword.
 
 In space:
     Arrow keys            fly
@@ -77,8 +77,8 @@ LEVEL_POINTS = 100     # times the planet just freed
 KING_POINTS = 5000
 LEVEL_BREAK = 2.4
 
-SCORE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "comet_knight_scores.json")
-SCORE_KEY = "comet-knight-scores"   # browser localStorage key used instead of the file
+SCORE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "save_the_galaxy_scores.json")
+SCORE_KEY = "quest-to-save-the-galaxy-scores"   # browser localStorage key used instead of the file
 MAX_RANKINGS = 20
 VISIBLE_RANKINGS = 5
 RANKING_POOL = 100
@@ -86,7 +86,7 @@ MAX_NAME_LEN = 16
 NAME_KEY_DELAY = 0.8
 
 LEADERBOARD_URL = "https://alien-boom-boom-default-rtdb.firebaseio.com"
-LEADERBOARD_PATH = "/comet-knight-scores.json"
+LEADERBOARD_PATH = "/quest-to-save-the-galaxy-scores.json"
 LEADERBOARD_TIMEOUT_S = 5
 FUN_NAMES = [
     "Space Wizard", "Laser Hero", "Robot Pal", "Moon Pilot", "Star Kid",
@@ -280,15 +280,361 @@ def make_backdrop(planet):
                     pygame.draw.circle(far, (255, 80, 70) if (x // 240 + k) % 3 else (90, 200, 255),
                                        (x - 20 + k * 20, y), 5)
         pygame.draw.rect(far, (26, 28, 34), (0, GROUND_Y - 140, FAR_W, 16))
-    return sky, far
+    # haze: far-away things fade into the sky near the ground
+    haze = pygame.Surface((FAR_W, 200), pygame.SRCALPHA)
+    for y in range(200):
+        pygame.draw.line(haze, (*planet["bottom"], int(y * 0.55)), (0, y), (FAR_W, y))
+    if kind != "station":
+        far.blit(haze, (0, GROUND_Y - 200))
+    return sky, far, make_near(planet)
+
+
+NEAR_H = 260
+
+
+def make_near(planet):
+    """Scenery between the far hills and the ground. It scrolls faster than the hills."""
+    p = Pen(FAR_W, NEAR_H, 2, FAR_W / 2, NEAR_H / 2)
+    rng = random.Random(planet["name"] + "near")
+    kind = planet["kind"]
+    base = mix(planet["far"], INK, 0.3)
+    lit, dark = mix(base, planet["bottom"], 0.35), mix(base, INK, 0.35)
+    floor = NEAR_H
+    for i in range(12):
+        x = 80 + i * (FAR_W - 160) / 11 + rng.uniform(-40, 40)
+        s = rng.uniform(0.7, 1.25)
+        if kind == "desert" and i % 2:
+            green, pale = (98, 128, 74), (136, 164, 92)
+            p.line(green, (x, floor), (x, floor - 110 * s), 18 * s)
+            for d, y in ((-1, 50), (1, 68)):
+                p.line(green, (x, floor - y * s), (x + 30 * d * s, floor - y * s), 12 * s)
+                p.line(green, (x + 30 * d * s, floor - y * s), (x + 30 * d * s, floor - (y + 30) * s), 12 * s)
+            p.line(pale, (x - 4 * s, floor), (x - 4 * s, floor - 108 * s), 3)
+        elif kind in ("desert", "ocean"):
+            p.polygon(base, [(x - 70 * s, floor), (x - 46 * s, floor - 60 * s), (x, floor - 84 * s), (x + 50 * s, floor - 48 * s), (x + 76 * s, floor)])
+            p.polygon(lit, [(x - 46 * s, floor - 60 * s), (x, floor - 84 * s), (x + 8 * s, floor - 60 * s), (x - 24 * s, floor - 30 * s)])
+            p.polygon(dark, [(x + 50 * s, floor - 48 * s), (x + 76 * s, floor), (x + 20 * s, floor)])
+        elif kind == "ice":
+            for dx, h, w in ((-34, 90, 20), (0, 160, 28), (34, 70, 18)):
+                cx, top = x + dx * s, floor - h * s
+                p.polygon((150, 196, 232), [(cx - w * s, floor), (cx - w * 0.6 * s, top + 26 * s), (cx, top), (cx + w * 0.6 * s, top + 26 * s), (cx + w * s, floor)])
+                p.polygon((214, 238, 255), [(cx - w * s, floor), (cx - w * 0.6 * s, top + 26 * s), (cx, top), (cx - 2, floor)])
+        elif kind == "forest":
+            for k in range(7):
+                a = -math.pi * (0.14 + k * 0.12)
+                tip = (x + math.cos(a) * 88 * s, floor + math.sin(a) * 96 * s)
+                side = (x + math.cos(a + 0.16) * 50 * s, floor + math.sin(a + 0.16) * 62 * s)
+                p.polygon((44, 104, 58) if k % 2 else (66, 138, 72), [(x - 5, floor), tip, side, (x + 5, floor)])
+        elif kind == "swamp":
+            h = 100 * s
+            p.polygon((150, 150, 120), [(x - 9 * s, floor), (x - 6 * s, floor - h), (x + 6 * s, floor - h), (x + 9 * s, floor)])
+            p.polygon((128, 78, 122), [(x + math.cos(math.pi + k * math.pi / 10) * 48 * s, floor - h + math.sin(math.pi + k * math.pi / 10) * 40 * s) for k in range(11)])
+            for dx, dy, r in ((-22, 12, 6), (4, 26, 8), (26, 10, 5)):
+                p.circle((208, 214, 150), (x + dx * s, floor - h - dy * s), r * s)
+        elif kind == "clouds":
+            for k in range(5):
+                p.circle(mix((255, 236, 222), (236, 170, 150), k % 2 * 0.4), (x + (k - 2) * 34 * s, floor - 6 - (k % 2) * 18 * s), 34 * s)
+        elif kind == "lava":
+            h = rng.uniform(80, 170) * s
+            p.polygon((44, 26, 32), [(x - 44 * s, floor), (x - 12 * s, floor - h), (x + 8 * s, floor - h * 0.9), (x + 46 * s, floor)])
+            p.polygon((78, 40, 40), [(x - 44 * s, floor), (x - 12 * s, floor - h), (x - 6 * s, floor)])
+            p.line((255, 120, 40), (x + 2 * s, floor - h * 0.7), (x + 10 * s, floor - h * 0.35), 3)
+            p.line((255, 120, 40), (x + 10 * s, floor - h * 0.35), (x + 2 * s, floor), 3)
+        elif kind == "station" and i % 2:
+            p.rect((58, 50, 84), (x - 26, 0, 52, NEAR_H))
+            p.rect((92, 80, 128), (x - 26, 0, 8, NEAR_H))
+            for y in range(24, NEAR_H, 54):
+                p.rect((38, 32, 58), (x - 32, y, 64, 12), 3)
+                p.rect((120, 255, 190) if (y // 54 + i) % 3 else (255, 170, 70), (x - 6, y + 20, 12, 20), 4)
+    return p.done(False)
+
+
+# ------------------------------------------------------------ smooth art
+#
+# Ships, planets and people are drawn big and then shrunk, which rounds off the jagged edges.
+
+class Pen:
+    """Draws on a canvas `zoom` times too big. (ox, oy) is the spot that lands in its middle."""
+
+    def __init__(self, w, h, zoom, ox=0, oy=0):
+        self.size, self.zoom = (w, h), zoom
+        self.surf = pygame.Surface((w * zoom, h * zoom), pygame.SRCALPHA)
+        self.aim(ox, oy)
+
+    def aim(self, ox, oy):
+        self.dx, self.dy = self.size[0] / 2 - ox, self.size[1] / 2 - oy
+
+    def at(self, p):
+        return ((p[0] + self.dx) * self.zoom, (p[1] + self.dy) * self.zoom)
+
+    def box(self, r):
+        x, y = self.at(r[:2])
+        return pygame.Rect(round(x), round(y), round(r[2] * self.zoom), round(r[3] * self.zoom))
+
+    def polygon(self, color, pts, width=0):
+        pygame.draw.polygon(self.surf, color, [self.at(p) for p in pts], round(width * self.zoom))
+
+    def mirror(self, color, pts):
+        """The same shape above and below the middle line."""
+        self.polygon(color, pts)
+        self.polygon(color, [(x, -y) for x, y in pts])
+
+    def circle(self, color, p, r, width=0):
+        pygame.draw.circle(self.surf, color, self.at(p), r * self.zoom, round(width * self.zoom))
+
+    def line(self, color, a, b, width=1):
+        a, b = self.at(a), self.at(b)
+        w = width * self.zoom
+        pygame.draw.line(self.surf, color, a, b, max(1, round(w)))
+        if width >= 3:
+            pygame.draw.circle(self.surf, color, a, w / 2)
+            pygame.draw.circle(self.surf, color, b, w / 2)
+
+    def rect(self, color, r, radius=0):
+        pygame.draw.rect(self.surf, color, self.box(r), border_radius=round(radius * self.zoom))
+
+    def ellipse(self, color, r, width=0):
+        pygame.draw.ellipse(self.surf, color, self.box(r), round(width * self.zoom))
+
+    def arc(self, color, r, a1, a2, width=1):
+        pygame.draw.arc(self.surf, color, self.box(r), a1, a2, round(width * self.zoom))
+
+    def shade(self, top=255, bottom=150):
+        """Light from above: everything gets darker towards the bottom."""
+        w, h = self.surf.get_size()
+        strip = pygame.Surface((1, 2))
+        strip.set_at((0, 0), (top,) * 3)
+        strip.set_at((0, 1), (bottom,) * 3)
+        self.surf.blit(pygame.transform.smoothscale(strip, (w, h)), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+
+    def done(self, outline=True):
+        art = pygame.transform.smoothscale(self.surf, self.size)
+        if not outline:
+            return art
+        edge = art.copy()
+        edge.fill((0, 0, 0, 255), special_flags=pygame.BLEND_RGBA_MULT)
+        edge.fill((*INK, 0), special_flags=pygame.BLEND_RGBA_ADD)
+        out = pygame.Surface(self.size, pygame.SRCALPHA)
+        for d in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            out.blit(edge, d)
+        out.blit(art, (0, 0))
+        return out
+
+
+def make_glow(r, color):
+    """A soft round light, to be added on top of the picture."""
+    surf = pygame.Surface((r * 2, r * 2))
+    for k in range(r, 0, -1):
+        pygame.draw.circle(surf, mix((0, 0, 0), color, (1 - k / r) ** 2), (r, r), k)
+    return surf
+
+
+def make_ship():
+    """Nova's comet ship, seen from above and pointing right."""
+    p = Pen(116, 84, 4)
+    teal, deep, pale = (38, 178, 170), (18, 104, 116), (150, 240, 228)
+    # swept wings with orange tips and gold edges
+    p.mirror(deep, [(16, 6), (-2, 22), (-20, 37), (-38, 40), (-28, 22), (-30, 6)])
+    p.mirror(teal, [(14, 6), (-3, 20), (-20, 34), (-27, 35), (-20, 20), (-22, 6)])
+    p.mirror((255, 132, 56), [(-13, 29), (-21, 37), (-42, 41), (-33, 30)])
+    p.mirror((255, 190, 110), [(-13, 29), (-21, 37), (-27, 37.6), (-19, 29.2)])
+    for d in (-1, 1):
+        p.line(pale, (14, 7 * d), (-12, 28 * d), 1.2)
+        p.line(deep, (-8, 12 * d), (-25, 13 * d), 1)
+        # laser guns on the wing roots
+        p.rect((64, 74, 96), (-12, 13 * d - 2.5, 24, 5), 2)
+        p.rect((190, 204, 220), (8, 13 * d - 1.5, 13, 3), 1)
+        p.circle((150, 255, 170), (21, 13 * d), 1.8)
+        # engines
+        p.rect((52, 58, 84), (-43, 8 * d - 5, 24, 10), 4)
+        p.rect((255, 170, 70), (-40, 8 * d - 5, 3, 10))
+        p.rect((120, 134, 160), (-34, 8 * d - 4, 12, 3), 1)
+    # little fins by the nose
+    p.mirror(GOLD, [(32, 4), (20, 15), (13, 16), (18, 4)])
+    # body: dark edge, teal skin, light stripe along the top
+    p.mirror(deep, [(52, 0), (40, 5), (20, 10), (-12, 11), (-36, 8), (-40, 0)])
+    p.mirror(teal, [(50, 0), (39, 3.6), (20, 8), (-12, 9), (-34, 6), (-38, 0)])
+    p.polygon(pale, [(46, -1), (38, -3.4), (20, -7), (-12, -7.6), (-30, -5), (-12, -5), (20, -4)])
+    p.mirror(GOLD, [(54, 0), (42, 4.4), (36, 5.6), (38, 0)])
+    p.polygon((255, 240, 180), [(50, -0.6), (42, -3), (38, -3.8), (39, -1)])
+    p.line(deep, (2, -9), (2, 9), 1)
+    # glass cockpit
+    p.ellipse((14, 26, 58), (4, -6.5, 28, 13))
+    p.ellipse((64, 140, 220), (6, -5, 24, 10))
+    p.ellipse((150, 220, 255), (9, -4.2, 17, 4.4))
+    p.circle(WHITE, (23, -2.2), 1.2)
+    # Nova's star on the back
+    star = [(-12 + math.cos(k * math.pi / 5) * (6.4 if k % 2 == 0 else 2.7),
+             math.sin(k * math.pi / 5) * (6.4 if k % 2 == 0 else 2.7)) for k in range(10)]
+    p.polygon(GOLD, star)
+    p.shade(255, 165)
+    return p.done()
+
+
+def make_fighter(heavy):
+    """A raider fighter, like a space hornet with claws, pointing left."""
+    p = Pen(100, 88, 4)
+    if heavy:
+        shell, dark, lit, eye = (176, 44, 66), (84, 18, 44), (255, 130, 110), (255, 214, 70)
+    else:
+        shell, dark, lit, eye = (122, 58, 176), (56, 24, 92), (206, 140, 255), (140, 255, 120)
+    # tail spikes and engines
+    p.mirror(dark, [(14, 4), (40, 15), (30, 4), (44, 0), (14, 0)])
+    for d in (-1, 1):
+        p.rect((46, 40, 66), (16, 9 * d - 4, 16, 8), 3)
+        p.rect((255, 110, 190), (30, 9 * d - 3, 3, 6), 1)
+    # claws curling forwards
+    p.mirror(dark, [(20, 5), (25, 22), (10, 35), (-14, 37), (-40, 24), (-18, 27), (-4, 22), (-2, 8)])
+    p.mirror(shell, [(17, 6), (21, 21), (8, 31), (-13, 34), (-29, 27.5), (-13, 29), (2, 23), (3, 8)])
+    for d in (-1, 1):
+        p.line(lit, (19, 20 * d), (8, 29.5 * d), 1.6)
+        p.line(lit, (8, 29.5 * d), (-12, 32.5 * d), 1.6)
+        p.line(dark, (4, 22 * d), (12, 28 * d), 1.2)
+        p.circle(eye, (12, 20 * d), 2.4)
+    if heavy:
+        # extra armour and horns
+        p.mirror((230, 214, 190), [(-12, 8), (-34, 13), (-16, 14)])
+        p.mirror(lit, [(8, 9), (24, 16), (20, 8)])
+    # body with plates
+    p.ellipse(dark, (-27, -14, 52, 28))
+    p.ellipse(shell, (-25, -12.5, 47, 24))
+    for x in (4, 11, 17):
+        p.arc(dark, (x - 12, -12, 13, 24), -math.pi / 2, math.pi / 2, 1.6)
+    p.ellipse(lit, (-12, -10.5, 24, 5))
+    # one big glowing eye for a cockpit
+    p.circle(dark, (-13, 0), 9.4)
+    p.circle(mix(eye, INK, 0.35), (-13.5, 0), 7.8)
+    p.circle(eye, (-14.5, -0.6), 6)
+    p.ellipse(INK, (-17.2, -5, 3.6, 9))
+    p.circle(WHITE, (-12, -3), 1.6)
+    # fangs
+    p.mirror((240, 232, 214), [(-23, 3), (-32, 6), (-22, 8)])
+    p.shade(255, 160)
+    return p.done()
+
+
+def make_rock(pts, r):
+    """One asteroid with lumps, craters and a lit side."""
+    size = int(r * 2.4) + 4
+    p = Pen(size, size, 3)
+    p.polygon((74, 62, 66), pts)
+    p.polygon((124, 106, 98), [(x * 0.9 - r * 0.06, y * 0.9 - r * 0.07) for x, y in pts])
+    p.polygon((158, 138, 122), [(x * 0.62 - r * 0.16, y * 0.6 - r * 0.2) for x, y in pts])
+    for _ in range(3 + r // 12):
+        a, d, c = random.uniform(0, math.tau), random.uniform(0, 0.55) * r, random.uniform(0.1, 0.2) * r
+        x, y = math.cos(a) * d, math.sin(a) * d
+        p.circle((176, 156, 138), (x + c * 0.25, y + c * 0.3), c)
+        p.circle((84, 70, 72), (x, y), c)
+    return p.done()
+
+
+ORB = 440
+
+
+def make_orb(planet):
+    """The planet you are flying to, as a round shaded ball with weather on it."""
+    z, kind, base = ORB, planet["kind"], planet["orb"]
+    rng = random.Random(planet["name"])
+    if kind == "station":
+        # the Raider Fortress: a spiky dark crystal with lit windows
+        p = Pen(z, z, 2)
+        for ring, size, color in ((8, 1.0, (70, 44, 108)), (8, 0.84, (108, 70, 156))):
+            for k in range(ring):
+                a = k * math.tau / ring + (0.39 if size < 1 else 0)
+                tip, side = (math.cos(a) * 214 * size, math.sin(a) * 214 * size), 0.24
+                left = (math.cos(a - side) * 120, math.sin(a - side) * 120)
+                right = (math.cos(a + side) * 120, math.sin(a + side) * 120)
+                p.polygon(mix(color, INK, 0.4), [left, tip, right])
+                p.polygon(color, [left, tip, (math.cos(a) * 120, math.sin(a) * 120)])
+        for r, color in ((146, (40, 26, 66)), (138, (72, 50, 108)), (104, (52, 34, 82)), (98, (88, 62, 130)), (50, (36, 22, 60))):
+            p.polygon(color, [(math.cos(k * math.tau / 8 + 0.39) * r, math.sin(k * math.tau / 8 + 0.39) * r) for k in range(8)])
+        for ring, r in ((16, 120), (10, 74)):
+            for k in range(ring):
+                a = k * math.tau / ring + 0.2
+                if rng.random() < 0.8:
+                    p.rect((255, 198, 96), (math.cos(a) * r - 4, math.sin(a) * r - 6, 8, 12), 2)
+        p.circle((120, 255, 190), (0, 0), 34)
+        p.circle((220, 255, 240), (-6, -8), 18)
+        p.shade(255, 120)
+        return p.done(False)
+    p = Pen(z, z, 2)
+    R = z / 2 - 14
+    p.circle(base, (0, 0), R)
+    light, dark = mix(base, WHITE, 0.4), mix(base, INK, 0.35)
+    if kind in ("desert", "clouds", "ocean"):
+        for k in range(11):                         # bands of cloud
+            y, h = -R + k * R / 5 + rng.uniform(-8, 8), rng.uniform(8, 26)
+            p.ellipse(rng.choice((light, dark, mix(base, light, 0.5))), (-R * 1.3, y, R * 2.6, h))
+    if kind == "ocean":
+        p.ellipse(WHITE, (30, -20, 90, 34))         # a big storm
+        p.ellipse(base, (48, -12, 54, 18))
+    if kind in ("forest", "swamp", "ice"):
+        land = {"forest": (110, 180, 90), "swamp": (120, 130, 70), "ice": (250, 253, 255)}[kind]
+        for _ in range(9):
+            x, y = rng.uniform(-R, R), rng.uniform(-R, R)
+            for _ in range(7):
+                p.circle(land, (x + rng.uniform(-40, 40), y + rng.uniform(-24, 24)), rng.uniform(12, 30))
+        for _ in range(10):
+            p.ellipse(mix(base, WHITE, 0.6), (rng.uniform(-R, R * 0.6), rng.uniform(-R, R), rng.uniform(50, 130), 9))
+    if kind == "lava":
+        p.circle(mix(base, INK, 0.65), (0, 0), R)
+        for _ in range(16):
+            x, y = rng.uniform(-R, R), rng.uniform(-R, R)
+            for _ in range(5):
+                x2, y2 = x + rng.uniform(-50, 50), y + rng.uniform(-40, 40)
+                p.line((255, 90, 30), (x, y), (x2, y2), 6)
+                p.line((255, 200, 80), (x, y), (x2, y2), 2)
+                x, y = x2, y2
+    if kind in ("desert", "ice"):
+        for _ in range(9):
+            x, y, c = rng.uniform(-R, R) * 0.8, rng.uniform(-R, R) * 0.8, rng.uniform(8, 24)
+            p.circle(light, (x + 2, y + 3), c)
+            p.circle(mix(base, INK, 0.2), (x, y), c)
+    # night side, then cut everything to a circle
+    night = pygame.Surface((z, z))
+    night.fill((46, 44, 82))
+    for k in range(40):
+        c = int(60 + 195 * (k / 39) ** 0.7)
+        pygame.draw.circle(night, (c, c, min(255, c + 12)), (int(z * 0.5 - k * 2.1), int(z * 0.5 - k * 2.1)), int(R * 1.16 - k * 3.6))
+    art = p.done(False)
+    art.blit(night, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+    cut = Pen(z, z, 2)
+    for k in range(12):                             # thin air glowing around the edge
+        cut.circle((255, 255, 255, 9 * (k + 1)), (0, 0), R + 12 - k)
+    cut.circle((255, 255, 255, 255), (0, 0), R)
+    cut = cut.done(False)
+    out = pygame.Surface((z, z), pygame.SRCALPHA)
+    out.fill((*mix(base, WHITE, 0.35), 255))
+    out.blit(art, (0, 0))
+    out.blit(cut, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    return out
+
+
+def make_nebula():
+    """Faint coloured gas clouds behind the stars. Painted small and stretched, which blurs it."""
+    rng = random.Random(11)
+    w, h = W // 5, H // 5
+    small = pygame.Surface((w * 3, h))
+    small.fill((6, 6, 19))
+    puffs = [make_glow(r, color) for r in (16, 26, 40)
+             for color in ((24, 10, 44), (8, 22, 44), (34, 10, 32), (6, 26, 32))]
+    for _ in range(34):
+        puff = rng.choice(puffs)
+        r = puff.get_width() // 2
+        x = rng.uniform(0, w)
+        y = h * 0.5 + math.sin(x / w * math.tau) * h * 0.22 + rng.gauss(0, 13)
+        for k in range(-1, 4):                      # repeats, so it can scroll for ever
+            small.blit(puff, (x + k * w - r, y - r), special_flags=pygame.BLEND_RGB_ADD)
+    big = pygame.transform.smoothscale(small, (W * 3, H))
+    return big.subsurface((W, 0, W, H)).copy()      # the middle copy: its two ends match
 
 
 def make_space():
     """Stars in three layers, for the flights between planets."""
     rng = random.Random(7)
     layers = []
-    for speed, count, size, color in ((30, 90, 1, (120, 120, 160)), (80, 60, 2, (190, 190, 230)),
-                                      (180, 30, 2, (255, 255, 255))):
+    for speed, count, size, color in ((24, 110, 1, (130, 130, 175)), (80, 55, 2, (190, 200, 240)),
+                                      (260, 22, 3, (255, 255, 255))):
         layers.append((speed, size, color, [(rng.uniform(0, W), rng.uniform(HUD_H, H)) for _ in range(count)]))
     return layers
 
@@ -405,6 +751,20 @@ class Game:
     def __init__(self, screen):
         self.screen = screen
         self.space = make_space()
+        self.nebula = make_nebula().convert()
+        self.ship_art = make_ship()
+        self.ship_tilts = {}
+        self.fighter_art = []
+        for heavy in (False, True):
+            art = make_fighter(heavy)
+            hit = art.copy()
+            hit.fill((150, 150, 150, 0), special_flags=pygame.BLEND_RGBA_ADD)
+            self.fighter_art.append((art, hit))
+        self.glows = {}
+        self.orbs = {}
+        self.pens = {}
+        self.depths = {}
+        self.tilt = 0.0                # how far the ship is leaning, -1 up to 1 down
         self.backdrops = {}
         self.fonts = {}
         self.time = 0.0
@@ -418,7 +778,7 @@ class Game:
         self.mine = None
         self.online = None
         self.scores = self.load_scores()
-        self.start_level = clamp(int(os.environ.get("COMET_START_LEVEL", "1") or 1), 1, LAST_LEVEL)
+        self.start_level = clamp(int(os.environ.get("GALAXY_START_LEVEL", "1") or 1), 1, LAST_LEVEL)
         self.new_game()
         self.refresh_online()
 
@@ -438,6 +798,7 @@ class Game:
         self.saved = False
         self.level = self.start_level
         self.particles = []
+        self.blasts = []
         self.popups = []
         self.banner = ""
         self.banner2 = ""
@@ -466,6 +827,7 @@ class Game:
         self.safe_t = SAFE_TIME
         self.dying = 0.0
         self.particles = []
+        self.blasts = []
         self.popups = []
         self.king = None
         self.raiders = []
@@ -484,6 +846,7 @@ class Game:
         self.phase = "planet"
         self.planet = planet_for(n)
         self.particles = []
+        self.blasts = []
         self.popups = []
         self.bolts = []
         self.raiders = []
@@ -752,6 +1115,10 @@ class Game:
             s = random.uniform(0.3, 1) * speed
             self.particles.append([x, y, math.cos(a) * s, math.sin(a) * s, random.uniform(0.4, 0.8), color])
 
+    def blast(self, x, y, color, size=60):
+        """A flash and a ring that grows, for things blowing up."""
+        self.blasts.append([x, y, color, size, 0.0])
+
     def popup(self, x, y, msg, color=GOLD):
         self.popups.append([x, y, msg, color, 1.0])
 
@@ -763,6 +1130,9 @@ class Game:
             p[3] *= 0.96
             p[4] -= dt
         self.particles = [p for p in self.particles if p[4] > 0]
+        for b in self.blasts:
+            b[4] += dt * 2.4
+        self.blasts = [b for b in self.blasts if b[4] < 1]
         for p in self.popups:
             p[1] -= 40 * dt
             p[4] -= dt
@@ -786,6 +1156,7 @@ class Game:
             self.dying = DYING_TIME
             if self.phase == "flight":
                 self.burst(self.sx, self.sy, (255, 200, 90), 40, 320)
+                self.blast(self.sx, self.sy, (255, 190, 110), 110)
             else:
                 self.burst(self.px + PW / 2, self.py + PH / 2, HERO_BLADE, 30, 260)
 
@@ -848,6 +1219,7 @@ class Game:
             dy = keys[pygame.K_DOWN] - keys[pygame.K_UP]
             self.sx = clamp(self.sx + dx * SHIP_SPEED * dt, 40, W - 160)
             self.sy = clamp(self.sy + dy * SHIP_SPEED * dt, HUD_H + 24, H - 24)
+            self.tilt += (dy - self.tilt) * min(1, dt * 9)
             if keys[pygame.K_SPACE]:
                 self.fire()
         ending = self.flight_t > self.flight_len - 3
@@ -860,7 +1232,7 @@ class Game:
                    for a in [i * math.tau / 9 for i in range(9)]]
             self.rocks.append(dict(x=W + r, y=random.uniform(HUD_H + r, H - r), r=r,
                                    vx=-random.uniform(140, 220 + n * 3), vy=random.uniform(-40, 40),
-                                   hp=1 + r // 20, a=0.0, spin=random.uniform(-2, 2), pts=pts))
+                                   hp=1 + r // 20, a=0.0, spin=random.uniform(-2, 2), art=make_rock(pts, r)))
         # enemy fighters
         if n >= 2:
             self.fighter_t -= dt
@@ -869,8 +1241,9 @@ class Game:
                 if n >= LAST_LEVEL:
                     self.fighter_t *= 0.6
                 y = random.uniform(HUD_H + 60, H - 60)
-                self.fighters.append(dict(x=W + 30, y=y, base=y, ph=random.uniform(0, 6),
+                self.fighters.append(dict(x=W + 50, y=y, base=y, ph=random.uniform(0, 6),
                                           vx=-random.uniform(150, 200 + n * 2), hp=1 + n // 20,
+                                          heavy=n >= 20 and random.random() < 0.6,
                                           cool=random.uniform(0.6, 1.6), flash=0.0))
         for r in self.rocks:
             r["x"] += r["vx"] * dt
@@ -887,7 +1260,7 @@ class Game:
             if f["cool"] <= 0 and f["x"] < W - 20 and f["x"] > self.sx + 60:
                 f["cool"] = max(0.7, 2.2 - n * 0.025)
                 aim = math.atan2(self.sy - f["y"], self.sx - f["x"])
-                self.enemy_shots.append([f["x"] - 16, f["y"], math.cos(aim) * 380, math.sin(aim) * 380])
+                self.enemy_shots.append([f["x"] - 26, f["y"], math.cos(aim) * 380, math.sin(aim) * 380])
         for s in self.shots:
             s[0] += SHOT_SPEED * dt
         for s in self.enemy_shots:
@@ -902,17 +1275,19 @@ class Game:
                     if r["hp"] <= 0:
                         self.score += ASTEROID_POINTS
                         self.burst(r["x"], r["y"], (170, 150, 130), 12)
+                        self.blast(r["x"], r["y"], (150, 120, 90), r["r"] + 14)
                     else:
                         self.burst(s[0] - 100, s[1], (255, 220, 160), 4, 120)
                     break
             for f in self.fighters:
-                if f["hp"] > 0 and abs(s[0] - f["x"]) < 22 and abs(s[1] - f["y"]) < 22:
+                if f["hp"] > 0 and abs(s[0] - f["x"]) < 28 and abs(s[1] - f["y"]) < 32:
                     s[0] = W + 100
                     f["hp"] -= 1
                     f["flash"] = 0.1
                     if f["hp"] <= 0:
                         self.score += FIGHTER_POINTS
                         self.burst(f["x"], f["y"], (255, 170, 80), 22, 260)
+                        self.blast(f["x"], f["y"], (255, 150, 70), 70)
                         self.popup(f["x"], f["y"] - 20, f"+{FIGHTER_POINTS}")
                     break
         # things hit you
@@ -922,12 +1297,14 @@ class Game:
                     if self.safe_t <= 0:
                         r["hp"] = 0
                         self.burst(r["x"], r["y"], (170, 150, 130), 12)
+                        self.blast(r["x"], r["y"], (150, 120, 90), r["r"] + 14)
                     self.hurt()
             for f in self.fighters:
                 if f["hp"] > 0 and abs(self.sx - f["x"]) < 34 and abs(self.sy - f["y"]) < 28:
                     if self.safe_t <= 0:
                         f["hp"] = 0
                         self.burst(f["x"], f["y"], (255, 170, 80), 22, 260)
+                        self.blast(f["x"], f["y"], (255, 150, 70), 70)
                     self.hurt()
             for s in self.enemy_shots:
                 if abs(s[0] - self.sx) < SHIP_R + 6 and abs(s[1] - self.sy) < SHIP_R - 4:
@@ -1386,6 +1763,7 @@ class Game:
                 self.draw_flight()
             else:
                 self.draw_planet()
+            self.draw_blasts()
             for p in self.particles:
                 x = p[0] - (self.cx if self.phase == "planet" else 0)
                 pygame.draw.circle(self.screen, p[5], (int(x), int(p[1])), 3 if p[4] > 0.3 else 2)
@@ -1419,44 +1797,56 @@ class Game:
 
     # ---- space
 
+    def glow(self, x, y, r, color):
+        """Add a soft light. The pictures are kept, so use only a few sizes and colours."""
+        r = max(2, int(r))
+        if (r, color) not in self.glows:
+            self.glows[r, color] = make_glow(r, color)
+        self.screen.blit(self.glows[r, color], (round(x) - r, round(y) - r), special_flags=pygame.BLEND_RGB_ADD)
+
     def draw_space(self):
-        self.screen.fill((6, 6, 18))
+        off = int(self.time * 9) % W
+        self.screen.blit(self.nebula, (-off, 0))
+        self.screen.blit(self.nebula, (W - off, 0))
         for speed, size, color, stars in self.space:
             off = self.time * speed
-            for x, y in stars:
-                sx = (x - off) % W
+            for i, (x, y) in enumerate(stars):
+                sx = int((x - off) % W)
                 if size == 1:
-                    self.screen.set_at((int(sx), int(y)), color)
-                else:
-                    pygame.draw.circle(self.screen, color, (int(sx), int(y)), size)
+                    self.screen.set_at((sx, int(y)), color)
+                elif size == 2:
+                    shine = 0.65 + 0.35 * math.sin(self.time * 3 + i)
+                    pygame.draw.circle(self.screen, mix(INK, color, shine), (sx, int(y)), 1 + i % 2)
+                else:                              # the nearest ones streak past
+                    pygame.draw.line(self.screen, (84, 92, 140), (sx, int(y)), (sx + 16, int(y)), 1)
+                    pygame.draw.line(self.screen, color, (sx, int(y)), (sx + 4, int(y)), 2)
 
     def draw_orb(self, x, y, r, planet):
-        if planet["kind"] == "station":
-            # a floating fortress: a spiky dark crystal with lit windows
-            for k in range(8):
-                a = k * math.tau / 8
-                pts = [(x + math.cos(a + o) * r * m, y + math.sin(a + o) * r * m)
-                       for o, m in ((-0.3, 0.7), (0, 1.15), (0.3, 0.7))]
-                pygame.draw.polygon(self.screen, (84, 54, 120), pts)
-            pts = [(x + math.cos(k * math.tau / 8 + 0.39) * r * 0.85, y + math.sin(k * math.tau / 8 + 0.39) * r * 0.85)
-                   for k in range(8)]
-            pygame.draw.polygon(self.screen, (52, 36, 80), pts)
-            for k in range(6):
-                a = k * math.tau / 6 + 0.4
-                w = max(2, r // 9)
-                pygame.draw.rect(self.screen, (255, 190, 80),
-                                 (x + math.cos(a) * r * 0.45 - w / 2, y + math.sin(a) * r * 0.45 - w, w, w * 2))
+        if planet["name"] not in self.orbs:
+            self.orbs[planet["name"]] = make_orb(planet)
+        art = self.orbs[planet["name"]]
+        size = max(4, int(r * 2 * ORB / (ORB - 28)))
+        left, top = x - size // 2, y - size // 2
+        if size <= ORB:
+            self.screen.blit(pygame.transform.smoothscale(art, (size, size)), (left, top))
             return
-        pygame.draw.circle(self.screen, planet["orb"], (x, y), r)
-        pygame.draw.circle(self.screen, mix(planet["orb"], WHITE, 0.25), (x - r // 3, y - r // 3), r // 3)
-        if r > 300:
-            return
-        shade = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
-        pygame.draw.circle(shade, (0, 0, 20, 90), (r + r // 3, r + r // 3), r)
-        mask = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
-        pygame.draw.circle(mask, (255, 255, 255, 255), (r, r), r)
-        shade.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-        self.screen.blit(shade, (x - r, y - r))
+        # very close: only stretch the part that is on the screen
+        k = size / ORB
+        seen = pygame.Rect(left, top, size, size).clip((0, 0, W, H))
+        part = pygame.Rect((seen.x - left) / k, (seen.y - top) / k, seen.w / k, seen.h / k).clip(art.get_rect())
+        if part.w > 0 and part.h > 0:
+            self.screen.blit(pygame.transform.smoothscale(art.subsurface(part), seen.size), seen)
+
+    def draw_blasts(self):
+        cam = self.cx if self.phase == "planet" else 0
+        for x, y, color, size, t in self.blasts:
+            x -= cam
+            fade = round((1 - t) * 8) / 8
+            self.glow(x, y, size, mix((0, 0, 0), color, fade))
+            if t < 0.35:
+                pygame.draw.circle(self.screen, mix(color, WHITE, 0.8), (int(x), int(y)), int(size * 0.35 * (1 - t / 0.35)))
+            ring = int(size * (0.3 + t * 0.9))
+            pygame.draw.circle(self.screen, mix(color, WHITE, 0.4 * fade), (int(x), int(y)), ring, max(1, int(5 * (1 - t))))
 
     def draw_flight(self):
         self.draw_space()
@@ -1466,21 +1856,21 @@ class Game:
         px = int(lerp(W + 10, W - 120, t) - self.land_t * 120)
         self.draw_orb(px, (HUD_H + H) // 2, r, self.planet)
         for rk in self.rocks:
-            c, s = math.cos(rk["a"]), math.sin(rk["a"])
-            pts = [(rk["x"] + x * c - y * s, rk["y"] + x * s + y * c) for x, y in rk["pts"]]
-            pygame.draw.polygon(self.screen, (120, 104, 92), pts)
-            pygame.draw.polygon(self.screen, (80, 68, 60), pts, 3)
-            pygame.draw.circle(self.screen, (96, 82, 72), (int(rk["x"] - rk["r"] * 0.3), int(rk["y"])), max(3, rk["r"] // 4))
+            art = pygame.transform.rotate(rk["art"], -math.degrees(rk["a"]))
+            self.screen.blit(art, art.get_rect(center=(round(rk["x"]), round(rk["y"]))))
         for f in self.fighters:
-            self.draw_fighter(f["x"], f["y"], f["flash"] > 0)
+            self.draw_fighter(f["x"], f["y"], f["flash"] > 0, f["heavy"])
         for s in self.shots:
-            pygame.draw.line(self.screen, (120, 255, 120), (s[0] - 18, s[1]), (s[0], s[1]), 5)
-            pygame.draw.line(self.screen, (230, 255, 230), (s[0] - 16, s[1]), (s[0] - 2, s[1]), 2)
+            self.glow(s[0] - 8, s[1], 16, (30, 130, 70))
+            pygame.draw.line(self.screen, (110, 255, 160), (s[0] - 22, s[1]), (s[0], s[1]), 4)
+            pygame.draw.line(self.screen, (235, 255, 240), (s[0] - 14, s[1]), (s[0], s[1]), 2)
         for s in self.enemy_shots:
             d = math.hypot(s[2], s[3]) or 1
             tail = (s[0] - s[2] / d * 16, s[1] - s[3] / d * 16)
-            pygame.draw.line(self.screen, (255, 80, 60), tail, (s[0], s[1]), 5)
-            pygame.draw.line(self.screen, (255, 220, 200), tail, (s[0], s[1]), 2)
+            self.glow(s[0], s[1], 20, (170, 40, 90))
+            pygame.draw.line(self.screen, (255, 90, 150), tail, (s[0], s[1]), 4)
+            pygame.draw.circle(self.screen, (255, 160, 200), (int(s[0]), int(s[1])), 5)
+            pygame.draw.circle(self.screen, WHITE, (int(s[0]), int(s[1])), 3)
         if self.state == "play" and not self.dying and self.land_t < 1.2:
             if not (self.safe_t > 0 and int(self.safe_t * 12) % 2 == 1):
                 scale = 1 - self.land_t * 0.6
@@ -1492,41 +1882,51 @@ class Game:
         self.text(self.planet["name"], 22, (200, 200, 230), (bar.right + 10, bar.centery), "midleft")
 
     def draw_ship(self, x, y, scale=1.0):
-        """Nova's comet ship, pointing right: a round rocket with one swept tail fin each side."""
-        def p(dx, dy):
-            return (x + dx * scale, y + dy * scale)
-        flame = 14 + math.sin(self.time * 40) * 5
-        pygame.draw.polygon(self.screen, (120, 230, 255), [p(-30, -8), p(-30 - flame, 0), p(-30, 8)])
-        pygame.draw.polygon(self.screen, WHITE, [p(-30, -4), p(-30 - flame * 0.5, 0), p(-30, 4)])
+        """Nova's comet ship with its engines burning. It leans when it climbs or dives."""
+        lean = round(self.tilt * 4)
+        flicker = math.sin(self.time * 40) * 0.5 + math.sin(self.time * 23) * 0.5
+        # a comet tail: lights getting smaller and bluer
+        for k in range(7, -1, -1):
+            color = mix((120, 230, 255), (40, 40, 160), k / 7)
+            wob = math.sin(self.time * 18 - k * 0.9) * k * 0.5 - self.tilt * k * 2.2
+            self.glow(x - (44 + k * 9) * scale, y + wob * scale, (17 - k * 1.5) * scale, mix((0, 0, 0), color, 0.75 - k * 0.08))
         for d in (-1, 1):
-            pygame.draw.polygon(self.screen, (255, 150, 60), [p(6, 8 * d), p(-14, 9 * d), p(-38, 24 * d), p(-28, 8 * d)])
-        hull = pygame.Rect(0, 0, max(2, int(70 * scale)), max(2, int(24 * scale)))
-        hull.center = (int(x), int(y))
-        pygame.draw.ellipse(self.screen, (40, 170, 160), hull)
-        pygame.draw.polygon(self.screen, GOLD, [p(24, -8), p(42, 0), p(24, 8)])
-        pygame.draw.circle(self.screen, (24, 40, 80), p(8, -1), max(2, int(8 * scale)))
-        pygame.draw.circle(self.screen, (170, 230, 255), p(8, -1), max(1, int(6 * scale)))
+            ey = y + (8 * d * (1 - abs(lean) * 0.05) - lean * 2) * scale
+            length = (22 + flicker * 6) * scale
+            ex = x - 41 * scale
+            pygame.draw.polygon(self.screen, (90, 200, 255), [(ex, ey - 4 * scale), (ex - length, ey), (ex, ey + 4 * scale)])
+            pygame.draw.polygon(self.screen, WHITE, [(ex, ey - 2 * scale), (ex - length * 0.55, ey), (ex, ey + 2 * scale)])
+        if lean not in self.ship_tilts:
+            w, h = self.ship_art.get_size()
+            art = pygame.transform.smoothscale(self.ship_art, (w, int(h * (1 - abs(lean) * 0.05))))
+            self.ship_tilts[lean] = pygame.transform.rotozoom(art, -lean * 2.6, 1)
+        art = self.ship_tilts[lean]
+        if scale != 1.0:
+            art = pygame.transform.smoothscale(art, (max(1, int(art.get_width() * scale)), max(1, int(art.get_height() * scale))))
+        self.screen.blit(art, art.get_rect(center=(round(x), round(y))))
 
-    def draw_fighter(self, x, y, flash):
-        """A raider saucer with a glass dome and blinking lights."""
-        x, y = int(x), int(y)
-        pygame.draw.circle(self.screen, (190, 255, 150), (x, y - 5), 11)
-        pygame.draw.circle(self.screen, (60, 30, 80), (x, y - 6), 5)
-        pygame.draw.ellipse(self.screen, WHITE if flash else (130, 70, 170), (x - 25, y - 6, 50, 20))
-        pygame.draw.ellipse(self.screen, (80, 40, 110), (x - 25, y - 6, 50, 20), 2)
-        for k in range(3):
-            lit = (int(self.time * 6) + k) % 3 == 0
-            pygame.draw.circle(self.screen, GOLD if lit else (90, 60, 110), (x - 14 + k * 14, y + 5), 3)
+    def draw_fighter(self, x, y, flash, heavy=False):
+        x, y = round(x), round(y)
+        burn = 12 + int(self.time * 20) % 3 * 2
+        for d in (-1, 1):
+            self.glow(x + 35, y + 9 * d, burn, (190, 50, 130))
+        art = self.fighter_art[1 if heavy else 0][1 if flash else 0]
+        self.screen.blit(art, art.get_rect(center=(x, y)))
+        pulse = int(5 + 3 * math.sin(self.time * 6 + y * 0.02))
+        self.glow(x - 14, y, 10 + pulse, (110, 80, 10) if heavy else (30, 110, 30))
 
     # ---- planet
 
     def draw_planet(self):
         cam = round(self.cx)
-        sky, far = self.backdrop(self.planet)
+        sky, far, near = self.backdrop(self.planet)
         self.screen.blit(sky, (0, 0))
         x = -int(cam * 0.3) % FAR_W
         self.screen.blit(far, (x - FAR_W, 0))
         self.screen.blit(far, (x, 0))
+        x = -int(cam * 0.6) % FAR_W
+        self.screen.blit(near, (x - FAR_W, GROUND_Y - NEAR_H))
+        self.screen.blit(near, (x, GROUND_Y - NEAR_H))
         self.draw_ground(cam)
         for ledge in self.ledges:
             if -ledge.w < ledge.x - cam < W:
@@ -1566,6 +1966,9 @@ class Game:
             if b < 0 or a > W:
                 continue
             pygame.draw.rect(self.screen, pl["ground"], (a, GROUND_Y, b - a, H - GROUND_Y))
+            left, right = max(0, a), min(W, b)
+            if right > left:
+                self.screen.blit(self.depth(), (left, GROUND_Y), (0, 0, right - left, H - GROUND_Y))
             pygame.draw.rect(self.screen, pl["edge"], (a, GROUND_Y, b - a, 8))
             pygame.draw.line(self.screen, mix(pl["ground"], INK, 0.3), (a, GROUND_Y), (a, H), 3)
             pygame.draw.line(self.screen, mix(pl["ground"], INK, 0.3), (b - 1, GROUND_Y), (b - 1, H), 3)
@@ -1590,6 +1993,16 @@ class Game:
             elif kind in ("clouds", "ocean"):
                 pygame.draw.circle(self.screen, (150, 150, 166), (int(sx), GROUND_Y + 22), 3)
 
+    def depth(self):
+        """Shading that makes the ground darker the deeper it goes."""
+        name = self.planet["name"]
+        if name not in self.depths:
+            surf = pygame.Surface((W, H - GROUND_Y), pygame.SRCALPHA)
+            for y in range(H - GROUND_Y):
+                pygame.draw.line(surf, (*INK, 10 + y * 2), (0, y), (W, y))
+            self.depths[name] = surf
+        return self.depths[name]
+
     def draw_ledge(self, ledge, cam):
         pl = self.planet
         r = pygame.Rect(ledge.x - cam, ledge.y, ledge.w, 16)
@@ -1599,7 +2012,22 @@ class Game:
             for k in (r.x + 20, r.right - 20):
                 pygame.draw.circle(self.screen, (120, 220, 255), (k, r.bottom + 4), 4)
 
-    def draw_blade(self, hand, angle, facing, color, length=46, width=6):
+    def canvas(self, w, h, ox, oy):
+        """A clean smooth canvas whose middle is at (ox, oy) on the screen."""
+        if (w, h) not in self.pens:
+            self.pens[w, h] = Pen(w, h, 2)
+        pen = self.pens[w, h]
+        pen.surf.fill((0, 0, 0, 0))
+        pen.aim(ox, oy)
+        return pen
+
+    def stamp(self, pen, ox, oy):
+        self.screen.blit(pen.done(), (ox - pen.size[0] // 2, oy - pen.size[1] // 2))
+
+    def shadow(self, x, y, w):
+        pygame.draw.ellipse(self.screen, mix(self.planet["ground"], INK, 0.45), (x - w // 2, y - 3, w, 7))
+
+    def draw_blade(self, pen, hand, angle, facing, color, length=46, width=6):
         """A pointed crystal sword with a crossguard."""
         a = math.radians(angle)
         ux, uy = math.cos(a) * facing, math.sin(a)
@@ -1608,11 +2036,11 @@ class Game:
         def p(along, side):
             return (hand[0] + ux * along + nx * side, hand[1] + uy * along + ny * side)
         edge = [p(4, -width * 0.6), p(length * 0.72, -width), p(length, 0), p(length * 0.72, width), p(4, width * 0.6)]
-        pygame.draw.polygon(self.screen, color, edge)
-        pygame.draw.polygon(self.screen, mix(color, WHITE, 0.6), [p(4, 0), p(length * 0.72, -width), p(length, 0)])
-        pygame.draw.polygon(self.screen, mix(color, INK, 0.55), edge, 1)
-        pygame.draw.line(self.screen, (110, 70, 40), p(-9, 0), p(3, 0), 4)
-        pygame.draw.line(self.screen, GOLD, p(3, -9), p(3, 9), 4)
+        pen.polygon(color, edge)
+        pen.polygon(mix(color, WHITE, 0.6), [p(4, 0), p(length * 0.72, -width), p(length, 0)])
+        pen.polygon(mix(color, INK, 0.55), edge, 1)
+        pen.line((110, 70, 40), p(-9, 0), p(3, 0), 4)
+        pen.line(GOLD, p(3, -9), p(3, 9), 4)
 
     def swing_angle(self, progress):
         """Blade angle (degrees, 0 = straight ahead, -90 = up) through a swing."""
@@ -1626,23 +2054,28 @@ class Game:
         leg = math.sin(self.run_t * 14) * 7 if moving else 0
         if not self.standing:
             leg = 5
+        if self.standing:
+            self.shadow(cx, y + PH, 30)
+        pen = self.canvas(150, 150, cx, y + 28)
         # scarf streaming out behind
         wave = math.sin(self.time * 9) * 4
-        pygame.draw.polygon(self.screen, (255, 120, 60), [(cx - 4 * f, y + 18), (cx - 28 * f, y + 18 + wave),
+        pen.polygon((255, 120, 60), [(cx - 4 * f, y + 18), (cx - 28 * f, y + 18 + wave),
                                                           (cx - 24 * f, y + 27 + wave), (cx - 4 * f, y + 25)])
         for d in (-1, 1):
-            pygame.draw.line(self.screen, (30, 110, 120), (cx + d * 4, y + 40), (cx + d * 4 + leg * d, y + 54), 6)
-            pygame.draw.rect(self.screen, GOLD, (cx + d * 4 + leg * d - 4, y + 52, 9, 6), border_radius=2)
+            pen.line((30, 110, 120), (cx + d * 4, y + 40), (cx + d * 4 + leg * d, y + 54), 6)
+            pen.rect(GOLD, (cx + d * 4 + leg * d - 4, y + 52, 9, 6), 2)
         # space suit with a star on it
-        pygame.draw.rect(self.screen, (40, 170, 160), (x + 3, y + 18, PW - 6, 25), border_radius=6)
-        pygame.draw.polygon(self.screen, GOLD, [(cx, y + 24), (cx + 5, y + 30), (cx, y + 36), (cx - 5, y + 30)])
-        pygame.draw.rect(self.screen, (255, 120, 60), (x + 4, y + 17, PW - 8, 5), border_radius=2)
+        pen.rect((40, 170, 160), (x + 3, y + 18, PW - 6, 25), 6)
+        pen.polygon(GOLD, [(cx, y + 24), (cx + 5, y + 30), (cx, y + 36), (cx - 5, y + 30)])
+        pen.rect((255, 120, 60), (x + 4, y + 17, PW - 8, 5), 2)
         # round helmet, face behind the glass, and a comet crest
-        pygame.draw.polygon(self.screen, GOLD, [(cx + 4 * f, y - 1), (cx - 16 * f, y - 8), (cx - 8 * f, y + 5)])
-        pygame.draw.circle(self.screen, (40, 170, 160), (cx, y + 9), 11)
-        pygame.draw.circle(self.screen, SKIN, (cx + 2 * f, y + 10), 8)
-        pygame.draw.circle(self.screen, INK, (cx + 5 * f, y + 10), 2)
-        pygame.draw.circle(self.screen, (200, 240, 255), (cx + 2 * f, y + 10), 8, 1)
+        pen.polygon(GOLD, [(cx + 4 * f, y - 1), (cx - 16 * f, y - 8), (cx - 8 * f, y + 5)])
+        pen.circle((40, 170, 160), (cx, y + 9), 11)
+        pen.circle(SKIN, (cx + 2 * f, y + 10), 8)
+        pen.circle(INK, (cx + 5 * f, y + 10), 2)
+        pen.circle((200, 240, 255), (cx + 2 * f, y + 10), 8, 1)
+        pen.arc(WHITE, (cx + 2 * f - 6, y + 4, 11, 11), 1.8, 2.9, 1.5)
+        pen.rect((24, 120, 124), (x + 3, y + 38, PW - 6, 4), 1)
         # arm and crystal sword
         hand = (cx + 8 * f, y + 28)
         if self.swing_t > 0:
@@ -1651,14 +2084,15 @@ class Game:
                 ang = self.swing_angle(max(0.0, prog - k * 0.12))
                 a = math.radians(ang)
                 tip = (hand[0] + math.cos(a) * 46 * f, hand[1] + math.sin(a) * 46)
-                pygame.draw.line(self.screen, mix(HERO_BLADE, (255, 255, 255), 0.3), hand, tip, max(1, 6 - k * 2))
+                pen.line(mix(HERO_BLADE, (255, 255, 255), 0.3), hand, tip, max(1, 6 - k * 2))
             angle = self.swing_angle(prog)
         elif self.cool_t > 0:
             angle = 40
         else:
             angle = -70 + math.sin(self.time * 3) * 4
-        pygame.draw.line(self.screen, (30, 140, 135), (cx + 2 * f, y + 24), hand, 5)
-        self.draw_blade(hand, angle, f, HERO_BLADE)
+        pen.line((30, 140, 135), (cx + 2 * f, y + 24), hand, 5)
+        self.draw_blade(pen, hand, angle, f, HERO_BLADE)
+        self.stamp(pen, cx, y + 28)
 
     def draw_raider(self, s, cam):
         r = s.rect().move(-cam, 0)
@@ -1670,31 +2104,47 @@ class Game:
             skin = (240, 240, 240)
         dark = mix(skin, INK, 0.45)
         leg = math.sin(s.walk_t * 3) * 6
+        mid = r.top + 28
+        self.shadow(cx, r.bottom, r.w + 8)
+        pen = self.canvas(160, 150, cx, mid)
         for d in (-1, 1):
-            pygame.draw.line(self.screen, dark, (cx + d * 5, r.bottom - 16), (cx + d * 5 + leg * d, r.bottom), 6)
+            pen.line(dark, (cx + d * 5, r.bottom - 16), (cx + d * 5 + leg * d, r.bottom), 6)
         # a one-eyed alien: antennae, round body, armour belt
         for d in (-1, 1):
             tip = (cx + d * 10, r.top - 6)
-            pygame.draw.line(self.screen, dark, (cx + d * 5, r.top + 6), tip, 3)
-            pygame.draw.circle(self.screen, GOLD, tip, 3)
-        pygame.draw.rect(self.screen, skin, (r.left, r.top + 2, r.w, r.h - 14), border_radius=12)
-        pygame.draw.rect(self.screen, dark, (r.left, r.top + 36, r.w, 6))
-        pygame.draw.circle(self.screen, WHITE, (cx + 3 * f, r.top + 15), 8)
-        pygame.draw.circle(self.screen, INK, (cx + 6 * f, r.top + 15), 4)
+            pen.line(dark, (cx + d * 5, r.top + 6), tip, 3)
+            pen.circle(GOLD, tip, 3)
+        pen.rect(skin, (r.left, r.top + 2, r.w, r.h - 14), 12)
+        pen.rect(mix(skin, WHITE, 0.3), (r.left + 4, r.top + 4, r.w - 14, 4), 2)
+        pen.rect(mix(skin, INK, 0.2), (r.left, r.top + 32, r.w, r.h - 44), 10)
+        pen.rect(dark, (r.left, r.top + 36, r.w, 6))
+        pen.rect(GOLD, (cx - 4, r.top + 36, 8, 6), 1)
+        # shoulder armour and a toothy mouth
+        for d in (-1, 1):
+            pen.circle(dark, (cx + d * r.w / 2, r.top + 28), 6)
+            pen.circle(mix(skin, WHITE, 0.15), (cx + d * r.w / 2, r.top + 27), 4)
+        pen.rect(INK, (cx + 3 * f - 6, r.top + 25, 12, 4), 2)
+        for k in (-4, 0, 4):
+            pen.polygon(WHITE, [(cx + 3 * f + k - 1.6, r.top + 25), (cx + 3 * f + k + 1.6, r.top + 25), (cx + 3 * f + k, r.top + 28)])
+        pen.circle(WHITE, (cx + 3 * f, r.top + 15), 8)
+        pen.circle(RAIDER_BLADE, (cx + 5 * f, r.top + 15), 5)
+        pen.circle(INK, (cx + 6 * f, r.top + 15), 3)
+        pen.circle(WHITE, (cx + 4 * f, r.top + 12), 1.5)
+        pen.polygon(dark, [(cx - 7 * f, r.top + 4), (cx + 13 * f, r.top + 11), (cx + 12 * f, r.top + 7), (cx - 5 * f, r.top + 2)])
         if s.kind == "brute":
             for d in (-1, 1):
-                pygame.draw.polygon(self.screen, (235, 225, 200), [(cx + d * 10 + 4, r.top + 6), (cx + d * 20, r.top - 8),
+                pen.polygon((235, 225, 200), [(cx + d * 10 + 4, r.top + 6), (cx + d * 20, r.top - 8),
                                                                    (cx + d * 10 - 4, r.top + 6)])
         hand = (cx + 9 * f, r.top + 30)
         if s.kind == "lightning":
             if s.state == "windup":
                 for _ in range(3):
                     a = random.uniform(0, math.tau)
-                    pygame.draw.line(self.screen, (200, 180, 255), hand,
+                    pen.line((200, 180, 255), hand,
                                      (hand[0] + math.cos(a) * 14, hand[1] + math.sin(a) * 14), 2)
-            pygame.draw.line(self.screen, dark, (cx, r.top + 26), hand, 4)
+            pen.line(dark, (cx, r.top + 26), hand, 4)
         elif s.kind == "thrower" and s.state == "throwing":
-            pygame.draw.line(self.screen, dark, (cx, r.top + 26), hand, 4)
+            pen.line(dark, (cx, r.top + 26), hand, 4)
         else:
             if s.state == "windup":
                 angle = -120 + math.sin(self.time * 30) * 3
@@ -1703,7 +2153,8 @@ class Game:
             else:
                 angle = -60
             length = 54 if s.kind == "brute" else 44
-            self.draw_blade(hand, angle, f, RAIDER_BLADE, length, 10 if s.kind == "brute" else 6)
+            self.draw_blade(pen, hand, angle, f, RAIDER_BLADE, length, 10 if s.kind == "brute" else 6)
+        self.stamp(pen, cx, mid)
         if s.state == "windup" and s.kind not in ("lightning",):
             self.text("!", 38, (255, 90, 80), (cx, r.top - 26), "center", shadow=True)
         if s.max_hp > 1:
@@ -1719,26 +2170,33 @@ class Game:
         leg = math.sin(v.walk_t * 2.4) * 7
         if v.state == "crouch":
             r = r.move(0, 10)
+        mid = r.top + 30
+        self.shadow(cx, GROUND_Y, 54)
+        pen = self.canvas(200, 190, cx, mid)
         # ragged green cloak behind him
         sway = math.sin(self.time * 2) * 4
         left, right = cx - 28 - f * 12 + sway, cx + 28 - f * 12 + sway
         hem = [(lerp(right, left, k / 6), r.bottom - (4 if k % 2 == 0 else 16)) for k in range(7)]
-        pygame.draw.polygon(self.screen, (30, 100, 80), [(cx - 18, r.top + 24), (cx + 18, r.top + 24)] + hem)
+        pen.polygon((30, 100, 80), [(cx - 18, r.top + 24), (cx + 18, r.top + 24)] + hem)
         for d in (-1, 1):
-            pygame.draw.line(self.screen, dark, (cx + d * 7, r.bottom - 26), (cx + d * 7 + leg * d, r.bottom), 9)
-        pygame.draw.rect(self.screen, armor, (cx - 16, r.top + 24, 32, 38), border_radius=8)
-        pygame.draw.polygon(self.screen, (120, 255, 190), [(cx, r.top + 32), (cx + 6, r.top + 40), (cx, r.top + 48), (cx - 6, r.top + 40)])
+            pen.line(dark, (cx + d * 7, r.bottom - 26), (cx + d * 7 + leg * d, r.bottom), 9)
+        pen.rect(armor, (cx - 16, r.top + 24, 32, 38), 8)
+        pen.polygon((120, 255, 190), [(cx, r.top + 32), (cx + 6, r.top + 40), (cx, r.top + 48), (cx - 6, r.top + 40)])
         for d in (-1, 1):
-            pygame.draw.polygon(self.screen, dark, [(cx + d * 12, r.top + 22), (cx + d * 30, r.top + 20), (cx + d * 16, r.top + 36)])
+            pen.polygon(dark, [(cx + d * 12, r.top + 22), (cx + d * 30, r.top + 20), (cx + d * 16, r.top + 36)])
+        pen.rect(GOLD, (cx - 16, r.top + 54, 32, 5), 1)
+        for d in (-1, 1):
+            pen.line(mix(armor, WHITE, 0.35), (cx + d * 11, r.top + 28), (cx + d * 11, r.top + 50), 2)
+            pen.line(GOLD, (cx + d * 13, r.top + 23), (cx + d * 29, r.top + 20.5), 2)
         # a pale alien face with two green eyes and a grin, under a tall gold crown
-        pygame.draw.circle(self.screen, (200, 180, 230) if v.flash <= 0 else WHITE, (cx, r.top + 13), 14)
+        pen.circle((200, 180, 230) if v.flash <= 0 else WHITE, (cx, r.top + 13), 14)
         for d in (-1, 1):
-            pygame.draw.circle(self.screen, (20, 120, 80), (cx + 3 * f + d * 5, r.top + 12), 3)
-        pygame.draw.arc(self.screen, INK, (cx + 3 * f - 7, r.top + 12, 14, 10), math.pi, math.tau, 2)
-        pygame.draw.polygon(self.screen, GOLD, [(cx - 14, r.top + 4), (cx - 16, r.top - 14), (cx - 7, r.top - 5), (cx, r.top - 18),
+            pen.circle((20, 120, 80), (cx + 3 * f + d * 5, r.top + 12), 3)
+        pen.arc(INK, (cx + 3 * f - 7, r.top + 12, 14, 10), math.pi, math.tau, 2)
+        pen.polygon(GOLD, [(cx - 14, r.top + 4), (cx - 16, r.top - 14), (cx - 7, r.top - 5), (cx, r.top - 18),
                                                 (cx + 7, r.top - 5), (cx + 16, r.top - 14), (cx + 14, r.top + 4)])
         hand = (cx + 14 * f, r.top + 40)
-        pygame.draw.line(self.screen, dark, (cx + 4 * f, r.top + 30), hand, 8)
+        pen.line(dark, (cx + 4 * f, r.top + 30), hand, 8)
         if v.has_sword and v.state != "dead":
             if v.state == "windup":
                 angle = -125
@@ -1748,9 +2206,12 @@ class Game:
                 angle = -170
             else:
                 angle = -55
-            self.draw_blade(hand, angle, f, RAIDER_BLADE, 58, 7)
+            self.draw_blade(pen, hand, angle, f, RAIDER_BLADE, 58, 7)
         if v.state == "push_windup":
-            pygame.draw.circle(self.screen, (180, 200, 255), (hand[0] + 10 * f, hand[1] - 6), 10 + int(math.sin(self.time * 30) * 4), 2)
+            pen.circle((180, 200, 255), (hand[0] + 10 * f, hand[1] - 6), 10 + int(math.sin(self.time * 30) * 4), 2)
+        for k, c in ((-11, RAIDER_BLADE), (0, (120, 255, 190)), (11, RAIDER_BLADE)):
+            pen.circle(c, (cx + k, r.top - 1), 2.2)
+        self.stamp(pen, cx, mid)
         if v.state in ("windup", "push_windup", "throw_windup", "crouch"):
             self.text("!", 44, (255, 90, 80), (cx, r.top - 30), "center", shadow=True)
         if v.state == "stun":
@@ -1765,7 +2226,9 @@ class Game:
             n = 30 if b.kind == "sword" else 38
             color = HERO_BLADE if b.friendly else RAIDER_BLADE
             hand = (x - math.cos(spin) * n / 2, y - math.sin(spin) * n / 2)
-            self.draw_blade(hand, math.degrees(spin), 1, color, n)
+            pen = self.canvas(90, 90, x, y)
+            self.draw_blade(pen, hand, math.degrees(spin), 1, color, n)
+            self.stamp(pen, x, y)
         elif b.kind == "lightning":
             color = (170, 220, 255) if b.friendly else (200, 170, 255)
             pts = []
@@ -1836,7 +2299,7 @@ class Game:
         self.text(msg, size, (glow, glow, 255), (W // 2, y), "center")
 
     def draw_title(self):
-        self.text("COMET KNIGHT", 104, GOLD, (W // 2, 74), "center", shadow=True)
+        self.text("QUEST TO SAVE THE GALAXY", 84, GOLD, (W // 2, 74), "center", shadow=True)
         self.text("Nova against the Raiders", 36, (200, 210, 255), (W // 2, 128), "center")
         lines = [
             ("In space", "arrow keys fly - Space fires your lasers"),
@@ -1922,7 +2385,7 @@ class Game:
 
 async def main():
     pygame.init()
-    pygame.display.set_caption("Comet Knight")
+    pygame.display.set_caption("Quest to Save the Galaxy")
     screen = pygame.display.set_mode((W, H), 0 if WEB else pygame.SCALED)
     clock = pygame.time.Clock()
     game = Game(screen)
