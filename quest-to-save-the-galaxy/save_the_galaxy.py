@@ -359,6 +359,8 @@ class Pen:
     def __init__(self, w, h, zoom, ox=0, oy=0):
         self.size, self.zoom = (w, h), zoom
         self.surf = pygame.Surface((w * zoom, h * zoom), pygame.SRCALPHA)
+        self.stack = []
+        self.shades = {}
         self.aim(ox, oy)
 
     def aim(self, ox, oy):
@@ -399,13 +401,60 @@ class Pen:
     def arc(self, color, r, a1, a2, width=1):
         pygame.draw.arc(self.surf, color, self.box(r), a1, a2, round(width * self.zoom))
 
+    # ---- shaded parts: a shadow underneath and a shine on top, so things look round
+
+    def part(self, color, r, radius=0):
+        """A rounded block."""
+        x, y, w, h = r
+        self.rect(mix(color, INK, 0.38), r, radius)
+        self.rect(color, (x, y, w, h - min(3, h * 0.22)), radius)
+        self.rect(mix(color, WHITE, 0.45), (x + w * 0.18, y + 1.1, w * 0.42, min(2.4, h * 0.18)), 1)
+
+    def ball(self, color, c, r):
+        """A ball, lit from the top left."""
+        self.circle(mix(color, INK, 0.38), c, r)
+        self.circle(color, (c[0] - r * 0.08, c[1] - r * 0.12), r * 0.86)
+        self.circle(mix(color, WHITE, 0.5), (c[0] - r * 0.34, c[1] - r * 0.4), r * 0.27)
+
+    def limb(self, color, a, b, width):
+        """An arm or a leg: a dark edge with a lighter middle."""
+        self.line(mix(color, INK, 0.32), a, b, width)
+        lift = width * 0.16
+        self.line(color, (a[0], a[1] - lift), (b[0], b[1] - lift), width * 0.6)
+
+    def star(self, color, c, r, inner=0.42, turn=-math.pi / 2):
+        self.polygon(color, [(c[0] + math.cos(turn + k * math.pi / 5) * r * (1 if k % 2 == 0 else inner),
+                              c[1] + math.sin(turn + k * math.pi / 5) * r * (1 if k % 2 == 0 else inner)) for k in range(10)])
+
+    # ---- layers: draw a piece on its own, then shade it like metal or glass
+
+    def begin(self):
+        self.stack.append(self.surf)
+        self.surf = pygame.Surface(self.surf.get_size(), pygame.SRCALPHA)
+
+    def end(self, y0, y1, stops):
+        """Shade the piece from y0 (first stop) to y1 (last stop) and put it on the canvas."""
+        layer, self.surf = self.surf, self.stack.pop()
+        w, h = layer.get_size()
+        top, bottom = round(self.at((0, y0))[1]), round(self.at((0, y1))[1])
+        strip = pygame.Surface((1, len(stops)))
+        for i, v in enumerate(stops):
+            strip.set_at((0, i), (v, v, v))
+        grad = pygame.Surface((w, h))
+        grad.fill((stops[0],) * 3)
+        grad.fill((stops[-1],) * 3, (0, bottom, w, h))
+        grad.blit(pygame.transform.smoothscale(strip, (w, max(2, bottom - top))), (0, top))
+        layer.blit(grad, (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        self.surf.blit(layer, (0, 0))
+
     def shade(self, top=255, bottom=150):
         """Light from above: everything gets darker towards the bottom."""
-        w, h = self.surf.get_size()
-        strip = pygame.Surface((1, 2))
-        strip.set_at((0, 0), (top,) * 3)
-        strip.set_at((0, 1), (bottom,) * 3)
-        self.surf.blit(pygame.transform.smoothscale(strip, (w, h)), (0, 0), special_flags=pygame.BLEND_RGB_MULT)
+        if (top, bottom) not in self.shades:
+            strip = pygame.Surface((1, 2))
+            strip.set_at((0, 0), (top,) * 3)
+            strip.set_at((0, 1), (bottom,) * 3)
+            self.shades[top, bottom] = pygame.transform.smoothscale(strip, self.surf.get_size())
+        self.surf.blit(self.shades[top, bottom], (0, 0), special_flags=pygame.BLEND_RGB_MULT)
 
     def done(self, outline=True):
         art = pygame.transform.smoothscale(self.surf, self.size)
@@ -431,85 +480,131 @@ def make_glow(r, color):
 
 def make_ship():
     """Nova's comet ship, seen from above and pointing right."""
-    p = Pen(116, 84, 4)
-    teal, deep, pale = (38, 178, 170), (18, 104, 116), (150, 240, 228)
-    # swept wings with orange tips and gold edges
-    p.mirror(deep, [(16, 6), (-2, 22), (-20, 37), (-38, 40), (-28, 22), (-30, 6)])
-    p.mirror(teal, [(14, 6), (-3, 20), (-20, 34), (-27, 35), (-20, 20), (-22, 6)])
-    p.mirror((255, 132, 56), [(-13, 29), (-21, 37), (-42, 41), (-33, 30)])
-    p.mirror((255, 190, 110), [(-13, 29), (-21, 37), (-27, 37.6), (-19, 29.2)])
+    p = Pen(116, 84, 5)
+    pearl, steel, gun = (236, 240, 248), (150, 162, 186), (66, 72, 98)
+    teal, deep = (40, 186, 176), (16, 100, 114)
+    orange, flame = (255, 124, 48), (255, 196, 96)
+    round_lit = [120, 200, 255, 236, 190, 120]          # metal that is round across
+    # engines with their nozzles, under everything else
     for d in (-1, 1):
-        p.line(pale, (14, 7 * d), (-12, 28 * d), 1.2)
-        p.line(deep, (-8, 12 * d), (-25, 13 * d), 1)
+        p.part(gun, (-46, 9 * d - 6, 28, 12), 5)
+        p.rect((36, 40, 60), (-49, 9 * d - 5, 6, 10), 2)
+        p.ellipse(flame, (-49.5, 9 * d - 3.4, 3, 6.8))
+        p.line(steel, (-41, 9 * d - 5), (-41, 9 * d + 5), 0.7)
+    # swept wings: teal panels, orange tips, panel lines
+    p.begin()
+    p.mirror(deep, [(18, 6), (0, 21), (-22, 38), (-42, 42), (-31, 24), (-31, 6)])
+    p.mirror(teal, [(16, 6), (-1, 19.5), (-22, 35.5), (-30, 36.6), (-23, 21), (-23, 6)])
+    p.mirror(orange, [(-14, 29), (-22, 38), (-44, 42.4), (-34, 30.4)])
+    p.mirror(flame, [(-14, 29), (-22, 38), (-28, 38.6), (-19.5, 29.4)])
+    for d in (-1, 1):
+        p.line((150, 240, 228), (15, 6.5 * d), (-12, 28.5 * d), 1)
+        p.line(deep, (4, 12 * d), (-22, 13 * d), 0.7)
+        p.line(deep, (-6, 20 * d), (-20, 20.5 * d), 0.7)
+        p.line(deep, (-18, 7 * d), (-18, 28 * d), 0.6)
+    p.end(-42, 42, [255, 230, 175])
+    for d in (-1, 1):
+        # missiles hanging under the wings
+        p.part(pearl, (-16, 25 * d - 2.2, 15, 4.4), 2)
+        p.polygon(orange, [(-1, 25 * d - 2.2), (4, 25 * d), (-1, 25 * d + 2.2)])
+        p.polygon(steel, [(-13, 25 * d + 2), (-18, 25 * d + 4.6), (-16, 25 * d + 2)])
         # laser guns on the wing roots
-        p.rect((64, 74, 96), (-12, 13 * d - 2.5, 24, 5), 2)
-        p.rect((190, 204, 220), (8, 13 * d - 1.5, 13, 3), 1)
-        p.circle((150, 255, 170), (21, 13 * d), 1.8)
-        # engines
-        p.rect((52, 58, 84), (-43, 8 * d - 5, 24, 10), 4)
-        p.rect((255, 170, 70), (-40, 8 * d - 5, 3, 10))
-        p.rect((120, 134, 160), (-34, 8 * d - 4, 12, 3), 1)
-    # little fins by the nose
-    p.mirror(GOLD, [(32, 4), (20, 15), (13, 16), (18, 4)])
-    # body: dark edge, teal skin, light stripe along the top
-    p.mirror(deep, [(52, 0), (40, 5), (20, 10), (-12, 11), (-36, 8), (-40, 0)])
-    p.mirror(teal, [(50, 0), (39, 3.6), (20, 8), (-12, 9), (-34, 6), (-38, 0)])
-    p.polygon(pale, [(46, -1), (38, -3.4), (20, -7), (-12, -7.6), (-30, -5), (-12, -5), (20, -4)])
-    p.mirror(GOLD, [(54, 0), (42, 4.4), (36, 5.6), (38, 0)])
-    p.polygon((255, 240, 180), [(50, -0.6), (42, -3), (38, -3.8), (39, -1)])
-    p.line(deep, (2, -9), (2, 9), 1)
-    # glass cockpit
-    p.ellipse((14, 26, 58), (4, -6.5, 28, 13))
-    p.ellipse((64, 140, 220), (6, -5, 24, 10))
-    p.ellipse((150, 220, 255), (9, -4.2, 17, 4.4))
-    p.circle(WHITE, (23, -2.2), 1.2)
-    # Nova's star on the back
-    star = [(-12 + math.cos(k * math.pi / 5) * (6.4 if k % 2 == 0 else 2.7),
-             math.sin(k * math.pi / 5) * (6.4 if k % 2 == 0 else 2.7)) for k in range(10)]
-    p.polygon(GOLD, star)
-    p.shade(255, 165)
+        p.part(gun, (-12, 13 * d - 2.6, 24, 5.2), 2)
+        p.rect((196, 208, 224), (8, 13 * d - 1.4, 14, 2.8), 1)
+        p.circle((150, 255, 170), (22.5, 13 * d), 1.7)
+        # little tail fins
+        p.polygon(steel, [(-24, 3 * d), (-38, 15 * d), (-43, 15.5 * d), (-35, 3 * d)])
+        p.line(pearl, (-26, 3.6 * d), (-38, 14 * d), 0.8)
+    # canards by the nose
+    p.mirror((216, 170, 60), [(33, 4), (21, 15.5), (13, 16.5), (18, 4)])
+    p.mirror(GOLD, [(33, 4), (21, 14), (17, 14.5), (21, 4)])
+    # the body: pearl-white metal, rounded, with a teal racing stripe on each side
+    p.begin()
+    p.mirror(pearl, [(57, 0), (45, 4.6), (24, 9.8), (-12, 11.2), (-37, 8.6), (-43, 0)])
+    p.mirror(teal, [(32, 6.6), (-12, 9.4), (-36, 7.2), (-37, 5.2), (-12, 7.2), (32, 4.9)])
+    p.mirror(teal, [(57, 0), (47, 3.8), (41, 4.8), (43, 0)])
+    p.end(-11.2, 11.2, round_lit)
+    p.mirror((248, 240, 210), [(57, 0), (49, 2.2), (46, 1.2)])
+    for x in (36, 0, -24):
+        p.line(steel, (x, -8), (x, 8), 0.5)
+    # air intakes beside the cockpit
+    p.mirror((30, 34, 56), [(15, 9.2), (3, 10.6), (2, 8.2), (13, 7.6)])
+    # glass cockpit with Nova's helmet inside
+    p.ellipse((30, 40, 66), (2, -7, 31, 14))
+    p.begin()
+    p.ellipse((84, 170, 240), (4, -5.6, 27, 11.2))
+    p.end(-5.6, 5.6, [255, 200, 120, 90])
+    p.circle((236, 240, 248), (12, 0.4), 3.6)
+    p.ellipse((40, 170, 160), (13.6, -1.8, 3, 4.2))
+    p.polygon((200, 240, 255), [(9, -4.4), (22, -4.6), (28, -2.6), (16, -2.6)])
+    p.circle(WHITE, (25, -3.4), 1)
+    p.line(steel, (19, -5.4), (19, 5.4), 0.8)
+    # Nova's gold star on the back
+    p.star((176, 130, 40), (-17, 0.4), 6)
+    p.star(GOLD, (-17, 0), 5.6)
+    p.shade(255, 200)
     return p.done()
 
 
 def make_fighter(heavy):
-    """A raider fighter, like a space hornet with claws, pointing left."""
-    p = Pen(100, 88, 4)
+    """A raider fighter, like a space hornet with see-through wings and claws, pointing left."""
+    p = Pen(100, 88, 5)
     if heavy:
-        shell, dark, lit, eye = (176, 44, 66), (84, 18, 44), (255, 130, 110), (255, 214, 70)
+        shell, dark, lit, eye = (184, 46, 66), (86, 18, 44), (255, 136, 112), (255, 214, 70)
+        band = (255, 186, 70)
     else:
-        shell, dark, lit, eye = (122, 58, 176), (56, 24, 92), (206, 140, 255), (140, 255, 120)
-    # tail spikes and engines
-    p.mirror(dark, [(14, 4), (40, 15), (30, 4), (44, 0), (14, 0)])
+        shell, dark, lit, eye = (128, 62, 184), (54, 24, 92), (212, 150, 255), (140, 255, 120)
+        band = (90, 230, 150)
+    round_lit = [110, 205, 255, 225, 120]
+    # four see-through wings with veins
     for d in (-1, 1):
-        p.rect((46, 40, 66), (16, 9 * d - 4, 16, 8), 3)
-        p.rect((255, 110, 190), (30, 9 * d - 3, 3, 6), 1)
+        fore = [(0, 6 * d), (12, 24 * d), (28, 38 * d), (39, 35 * d), (32, 20 * d), (14, 7 * d)]
+        hind = [(10, 6 * d), (22, 17 * d), (38, 23 * d), (42, 18 * d), (26, 7 * d)]
+        for wing in (hind, fore):
+            p.polygon((*lit, 96), wing)
+            p.polygon((*dark, 220), wing, 0.9)
+        for a, b in (((2, 7 * d), (32, 35 * d)), ((8, 9 * d), (36, 27 * d)), ((14, 8 * d), (39, 19 * d)), ((20, 18 * d), (24, 28 * d))):
+            p.line((*mix(lit, WHITE, 0.3), 170), a, b, 0.7)
+    # the striped tail, with a stinger engine at its end
+    p.polygon(dark, [(42, -4.5), (52, 0), (42, 4.5)])
+    p.rect((46, 40, 66), (46, -3, 5, 6), 1)
+    p.begin()
+    p.ellipse(shell, (4, -11, 42, 22))
+    for x in (16, 25, 34):
+        p.arc(band, (x - 14, -11, 14, 22), -math.pi / 2, math.pi / 2, 2.4)
+    p.end(-11, 11, round_lit)
     # claws curling forwards
-    p.mirror(dark, [(20, 5), (25, 22), (10, 35), (-14, 37), (-40, 24), (-18, 27), (-4, 22), (-2, 8)])
-    p.mirror(shell, [(17, 6), (21, 21), (8, 31), (-13, 34), (-29, 27.5), (-13, 29), (2, 23), (3, 8)])
+    p.begin()
+    p.mirror(dark, [(-12, 8), (-22, 20), (-38, 22), (-50, 13), (-40, 14), (-28, 15), (-18, 6)])
+    p.mirror(shell, [(-14, 9), (-23, 18), (-37, 19.6), (-44, 15), (-36, 15.6), (-26, 14.2), (-18, 8)])
+    p.end(-22, 22, [255, 220, 150, 220, 255])
     for d in (-1, 1):
-        p.line(lit, (19, 20 * d), (8, 29.5 * d), 1.6)
-        p.line(lit, (8, 29.5 * d), (-12, 32.5 * d), 1.6)
-        p.line(dark, (4, 22 * d), (12, 28 * d), 1.2)
-        p.circle(eye, (12, 20 * d), 2.4)
+        p.polygon((240, 232, 214), [(-44, 15 * d), (-51, 9.5 * d), (-42, 12.5 * d)])
+        p.line(lit, (-16, 9.5 * d), (-36, 18.4 * d), 1)
+        # laser guns
+        p.part((60, 54, 84), (-34, 9 * d - 2, 14, 4), 2)
+        p.circle(eye, (-34.5, 9 * d), 1.6)
     if heavy:
-        # extra armour and horns
-        p.mirror((230, 214, 190), [(-12, 8), (-34, 13), (-16, 14)])
-        p.mirror(lit, [(8, 9), (24, 16), (20, 8)])
-    # body with plates
-    p.ellipse(dark, (-27, -14, 52, 28))
-    p.ellipse(shell, (-25, -12.5, 47, 24))
-    for x in (4, 11, 17):
-        p.arc(dark, (x - 12, -12, 13, 24), -math.pi / 2, math.pi / 2, 1.6)
-    p.ellipse(lit, (-12, -10.5, 24, 5))
+        # horns and extra armour
+        p.mirror((236, 220, 196), [(-16, 10), (-30, 28), (-20, 14)])
+        p.mirror((236, 220, 196), [(-4, 12), (-6, 30), (2, 13)])
+    # the head and body, like a beetle's shell
+    p.begin()
+    p.ellipse(dark, (-30, -14.5, 40, 29))
+    p.ellipse(shell, (-28.6, -13, 37, 26))
+    p.line(dark, (-4, -13), (-4, 13), 1.2)
+    p.polygon(mix(shell, WHITE, 0.35), [(-22, -10.4), (4, -11), (7, -8.6), (-16, -8.2)])
+    p.end(-14.5, 14.5, round_lit)
+    p.circle(band, (2, -6), 1.6)
+    p.circle(band, (2, 6), 1.6)
     # one big glowing eye for a cockpit
-    p.circle(dark, (-13, 0), 9.4)
-    p.circle(mix(eye, INK, 0.35), (-13.5, 0), 7.8)
-    p.circle(eye, (-14.5, -0.6), 6)
-    p.ellipse(INK, (-17.2, -5, 3.6, 9))
-    p.circle(WHITE, (-12, -3), 1.6)
-    # fangs
-    p.mirror((240, 232, 214), [(-23, 3), (-32, 6), (-22, 8)])
-    p.shade(255, 160)
+    p.circle(dark, (-16, 0), 9.6)
+    p.circle(mix(eye, INK, 0.4), (-16.5, 0), 8)
+    p.circle(eye, (-17.4, -0.6), 6.2)
+    p.circle(mix(eye, WHITE, 0.5), (-18.4, -1.6), 3.4)
+    p.ellipse(INK, (-19.8, -5, 3.6, 9.6))
+    p.circle(WHITE, (-14.6, -3.4), 1.6)
+    p.shade(255, 190)
     return p.done()
 
 
@@ -1908,8 +2003,7 @@ class Game:
     def draw_fighter(self, x, y, flash, heavy=False):
         x, y = round(x), round(y)
         burn = 12 + int(self.time * 20) % 3 * 2
-        for d in (-1, 1):
-            self.glow(x + 35, y + 9 * d, burn, (190, 50, 130))
+        self.glow(x + 49, y, burn + 3, (190, 50, 130))
         art = self.fighter_art[1 if heavy else 0][1 if flash else 0]
         self.screen.blit(art, art.get_rect(center=(x, y)))
         pulse = int(5 + 3 * math.sin(self.time * 6 + y * 0.02))
@@ -2028,7 +2122,7 @@ class Game:
         pygame.draw.ellipse(self.screen, mix(self.planet["ground"], INK, 0.45), (x - w // 2, y - 3, w, 7))
 
     def draw_blade(self, pen, hand, angle, facing, color, length=46, width=6):
-        """A pointed crystal sword with a crossguard."""
+        """A pointed crystal sword with a gold crossguard and a gem."""
         a = math.radians(angle)
         ux, uy = math.cos(a) * facing, math.sin(a)
         nx, ny = -uy, ux
@@ -2037,10 +2131,15 @@ class Game:
             return (hand[0] + ux * along + nx * side, hand[1] + uy * along + ny * side)
         edge = [p(4, -width * 0.6), p(length * 0.72, -width), p(length, 0), p(length * 0.72, width), p(4, width * 0.6)]
         pen.polygon(color, edge)
-        pen.polygon(mix(color, WHITE, 0.6), [p(4, 0), p(length * 0.72, -width), p(length, 0)])
+        pen.polygon(mix(color, WHITE, 0.62), [p(4, 0), p(length * 0.72, -width), p(length, 0)])
+        pen.line(mix(color, WHITE, 0.85), p(8, -0.4), p(length * 0.8, -0.4), 0.8)
         pen.polygon(mix(color, INK, 0.55), edge, 1)
-        pen.line((110, 70, 40), p(-9, 0), p(3, 0), 4)
-        pen.line(GOLD, p(3, -9), p(3, 9), 4)
+        pen.line((96, 60, 36), p(-9, 0), p(3, 0), 4)
+        pen.line((150, 100, 56), p(-8, -0.6), p(2, -0.6), 1.4)
+        pen.circle(GOLD, p(-10.5, 0), 2.6)
+        pen.line((196, 150, 50), p(3, -10), p(3, 10), 4.4)
+        pen.line(GOLD, p(3.4, -9.4), p(3.4, 9.4), 2.6)
+        pen.circle(mix(color, WHITE, 0.2), p(3.4, 0), 2.2)
 
     def swing_angle(self, progress):
         """Blade angle (degrees, 0 = straight ahead, -90 = up) through a swing."""
@@ -2051,33 +2150,66 @@ class Game:
         f = self.facing
         cx = x + PW // 2
         moving = self.standing and abs(self.vx) > 10
-        leg = math.sin(self.run_t * 14) * 7 if moving else 0
-        if not self.standing:
-            leg = 5
+        step = math.sin(self.run_t * 14) if moving else 0
+        top = y - abs(step) * 1.5 if moving else y + math.sin(self.time * 3) * 0.6
         if self.standing:
             self.shadow(cx, y + PH, 30)
         pen = self.canvas(150, 150, cx, y + 28)
-        # scarf streaming out behind
-        wave = math.sin(self.time * 9) * 4
-        pen.polygon((255, 120, 60), [(cx - 4 * f, y + 18), (cx - 28 * f, y + 18 + wave),
-                                                          (cx - 24 * f, y + 27 + wave), (cx - 4 * f, y + 25)])
+        suit, suit_dk = (40, 172, 162), (24, 112, 120)
+        armor, gold, cape = (236, 240, 248), GOLD, (230, 70, 64)
+        # a red cape flying out behind
+        wave = math.sin(self.time * 9 + self.run_t * 4) * 3
+        flow = 4 + min(10, abs(self.vx) * 0.035) + (6 if not self.standing else 0)
+        cloth = [(cx + 3 * f, top + 18), (cx - 5 * f, top + 18), (cx - (13 + flow) * f, top + 40 + wave),
+                 (cx - (16 + flow) * f, top + 50 + wave * 0.5), (cx - (8 + flow * 0.6) * f, top + 46),
+                 (cx - (3 + flow * 0.3) * f, top + 49 - wave * 0.4), (cx + 1 * f, top + 38)]
+        pen.polygon(mix(cape, INK, 0.3), cloth)
+        pen.polygon(cape, cloth[:3] + [(cx - (9 + flow) * f, top + 41 + wave), (cx - 2 * f, top + 30)])
+        pen.line(mix(cape, INK, 0.45), (cx - 5 * f, top + 26), (cx - (11 + flow * 0.8) * f, top + 46 + wave * 0.6), 1)
+        # jetpack on the back, with a flame when Nova is in the air
+        pack = cx - 17 if f > 0 else cx + 9
+        pen.part((150, 162, 186), (pack, top + 19, 8, 17), 3)
+        pen.rect(suit, (pack + 1.5, top + 22, 5, 2.4), 1)
+        if not self.standing:
+            fl = 7 + math.sin(self.time * 40) * 2
+            pen.polygon((255, 170, 60), [(pack + 1, top + 36), (pack + 4, top + 36 + fl), (pack + 7, top + 36)])
+            pen.polygon((255, 240, 170), [(pack + 2.5, top + 36), (pack + 4, top + 36 + fl * 0.6), (pack + 5.5, top + 36)])
+        # the arm behind
+        pen.limb(suit_dk, (cx - 3 * f, top + 23), (cx - 6 * f, top + 34), 5)
+        pen.ball(armor, (cx - 6 * f, top + 34.5), 2.8)
+        # legs and boots
         for d in (-1, 1):
-            pen.line((30, 110, 120), (cx + d * 4, y + 40), (cx + d * 4 + leg * d, y + 54), 6)
-            pen.rect(GOLD, (cx + d * 4 + leg * d - 4, y + 52, 9, 6), 2)
-        # space suit with a star on it
-        pen.rect((40, 170, 160), (x + 3, y + 18, PW - 6, 25), 6)
-        pen.polygon(GOLD, [(cx, y + 24), (cx + 5, y + 30), (cx, y + 36), (cx - 5, y + 30)])
-        pen.rect((255, 120, 60), (x + 4, y + 17, PW - 8, 5), 2)
-        # round helmet, face behind the glass, and a comet crest
-        pen.polygon(GOLD, [(cx + 4 * f, y - 1), (cx - 16 * f, y - 8), (cx - 8 * f, y + 5)])
-        pen.circle((40, 170, 160), (cx, y + 9), 11)
-        pen.circle(SKIN, (cx + 2 * f, y + 10), 8)
-        pen.circle(INK, (cx + 5 * f, y + 10), 2)
-        pen.circle((200, 240, 255), (cx + 2 * f, y + 10), 8, 1)
-        pen.arc(WHITE, (cx + 2 * f - 6, y + 4, 11, 11), 1.8, 2.9, 1.5)
-        pen.rect((24, 120, 124), (x + 3, y + 38, PW - 6, 4), 1)
-        # arm and crystal sword
-        hand = (cx + 8 * f, y + 28)
+            if self.standing:
+                fx, fy = cx + d * 4 + step * 6 * d, y + 53
+            else:
+                fx, fy = cx + d * 3 + 3 * f, y + 50
+            pen.limb(suit if d == f else suit_dk, (cx + d * 4, top + 40), (fx, fy), 6.5)
+            pen.part(armor, (fx - 5 + 1.5 * f, fy - 1, 10, 7), 3)
+            pen.rect(gold, (fx - 4.5 + 1.5 * f, fy - 1, 9, 1.6), 1)
+        # space suit with a white chest plate, a gold star and a belt
+        pen.part(suit, (x + 3, top + 18, PW - 6, 25), 7)
+        pen.part(armor, (cx - 7 + f, top + 20.5, 14, 12), 4)
+        pen.star(gold, (cx + f, top + 26.5), 4.2)
+        pen.rect((36, 44, 70), (x + 3, top + 35.5, PW - 6, 4), 1)
+        pen.rect(gold, (cx - 2.5 + 2 * f, top + 35, 5, 5), 1)
+        # round helmet with a glass front: Nova's face shows through
+        pen.line((150, 162, 186), (cx - 4 * f, top - 1), (cx - 8 * f, top - 9), 1.4)
+        pen.star(gold, (cx - 8 * f, top - 10), 3.6)
+        pen.ball(armor, (cx, top + 8.5), 12.5)
+        pen.arc(suit, (cx - 12, top - 3.5, 24, 24), 1.2, 2.2, 2.2)
+        pen.circle((28, 40, 66), (cx + 3 * f, top + 9.5), 8.8)
+        pen.circle(SKIN, (cx + 3 * f, top + 10), 7.4)
+        pen.polygon((120, 70, 40), [(cx + 3 * f - 7, top + 7), (cx + 3 * f - 4, top + 3), (cx + 3 * f + 5, top + 3),
+                                    (cx + 3 * f + 7.4, top + 7), (cx + 5 * f, top + 5.4)])
+        pen.ellipse(INK, (cx + 6 * f - 1.4, top + 7.6, 2.8, 3.8))
+        pen.circle(WHITE, (cx + 6 * f - 0.4, top + 8.2), 0.8)
+        pen.circle((255, 160, 150), (cx + 3 * f, top + 13), 1.6)
+        pen.arc(INK, (cx + 5 * f - 3, top + 10, 6, 5), math.pi * 1.1, math.pi * 1.9, 0.9)
+        pen.arc((220, 245, 255), (cx + 3 * f - 7.4, top + 2.6, 14.8, 14.8), 1.7, 2.9, 1.2)
+        pen.ball(suit, (cx - 7 * f, top + 10), 3.4)
+        # the sword arm
+        shoulder = (cx + 1 * f, top + 22)
+        hand = (cx + 8 * f, top + 28)
         if self.swing_t > 0:
             prog = 1 - self.swing_t / SWORD_TIME
             for k in range(1, 4):
@@ -2090,61 +2222,135 @@ class Game:
             angle = 40
         else:
             angle = -70 + math.sin(self.time * 3) * 4
-        pen.line((30, 140, 135), (cx + 2 * f, y + 24), hand, 5)
+        elbow = (lerp(shoulder[0], hand[0], 0.5) - 1 * f, lerp(shoulder[1], hand[1], 0.5) + 3)
+        pen.limb(suit, shoulder, elbow, 5.4)
+        pen.limb(suit, elbow, hand, 5)
+        pen.ball(armor, (cx + 1 * f, top + 21), 5)
         self.draw_blade(pen, hand, angle, f, HERO_BLADE)
+        pen.ball(armor, hand, 3.2)
         self.stamp(pen, cx, y + 28)
 
     def draw_raider(self, s, cam):
         r = s.rect().move(-cam, 0)
         f = s.facing
         cx = r.centerx
-        skin = {"acolyte": (130, 80, 180), "thrower": (200, 90, 60), "lightning": (70, 110, 200),
-                "brute": (70, 130, 90), "assassin": (170, 60, 120)}[s.kind]
+        kind = s.kind
+        skin = {"acolyte": (136, 86, 188), "thrower": (214, 104, 64), "lightning": (76, 120, 214),
+                "brute": (78, 146, 96), "assassin": (180, 64, 128)}[kind]
+        gear = {"acolyte": (70, 64, 100), "thrower": (110, 70, 44), "lightning": (36, 48, 116),
+                "brute": (96, 86, 76), "assassin": (46, 32, 56)}[kind]
         if s.flash > 0:
-            skin = (240, 240, 240)
+            skin = gear = (240, 240, 240)
         dark = mix(skin, INK, 0.45)
-        leg = math.sin(s.walk_t * 3) * 6
-        mid = r.top + 28
-        self.shadow(cx, r.bottom, r.w + 8)
+        step = math.sin(s.walk_t * 3)
+        top, bot = r.top, r.bottom
+        mid = top + 28
+        self.shadow(cx, bot, r.w + 8)
         pen = self.canvas(160, 150, cx, mid)
-        for d in (-1, 1):
-            pen.line(dark, (cx + d * 5, r.bottom - 16), (cx + d * 5 + leg * d, r.bottom), 6)
-        # a one-eyed alien: antennae, round body, armour belt
-        for d in (-1, 1):
-            tip = (cx + d * 10, r.top - 6)
-            pen.line(dark, (cx + d * 5, r.top + 6), tip, 3)
-            pen.circle(GOLD, tip, 3)
-        pen.rect(skin, (r.left, r.top + 2, r.w, r.h - 14), 12)
-        pen.rect(mix(skin, WHITE, 0.3), (r.left + 4, r.top + 4, r.w - 14, 4), 2)
-        pen.rect(mix(skin, INK, 0.2), (r.left, r.top + 32, r.w, r.h - 44), 10)
-        pen.rect(dark, (r.left, r.top + 36, r.w, 6))
-        pen.rect(GOLD, (cx - 4, r.top + 36, 8, 6), 1)
-        # shoulder armour and a toothy mouth
-        for d in (-1, 1):
-            pen.circle(dark, (cx + d * r.w / 2, r.top + 28), 6)
-            pen.circle(mix(skin, WHITE, 0.15), (cx + d * r.w / 2, r.top + 27), 4)
-        pen.rect(INK, (cx + 3 * f - 6, r.top + 25, 12, 4), 2)
-        for k in (-4, 0, 4):
-            pen.polygon(WHITE, [(cx + 3 * f + k - 1.6, r.top + 25), (cx + 3 * f + k + 1.6, r.top + 25), (cx + 3 * f + k, r.top + 28)])
-        pen.circle(WHITE, (cx + 3 * f, r.top + 15), 8)
-        pen.circle(RAIDER_BLADE, (cx + 5 * f, r.top + 15), 5)
-        pen.circle(INK, (cx + 6 * f, r.top + 15), 3)
-        pen.circle(WHITE, (cx + 4 * f, r.top + 12), 1.5)
-        pen.polygon(dark, [(cx - 7 * f, r.top + 4), (cx + 13 * f, r.top + 11), (cx + 12 * f, r.top + 7), (cx - 5 * f, r.top + 2)])
-        if s.kind == "brute":
+        ey = top + 15
+        # things behind the body: hoods, hair, headband tails, antennae, the far arm
+        if kind == "lightning":
+            pen.polygon(mix(gear, INK, 0.2), [(r.left - 4, top + 16), (cx - 7 * f, top - 20), (r.right + 4, top + 16)])
+            pen.polygon(gear, [(r.left - 1, top + 14), (cx - 7 * f, top - 18), (cx + 2 * f, top + 10)])
+            pen.ball((190, 220, 255), (cx - 7 * f, top - 20), 3)
+        elif kind == "assassin":
+            sway = math.sin(self.time * 7) * 2
+            pen.polygon(gear, [(cx - 6 * f, top + 2), (cx - 22 * f, top + 9 + sway), (cx - 19 * f, top + 15 + sway), (cx - 7 * f, top + 10)])
             for d in (-1, 1):
-                pen.polygon((235, 225, 200), [(cx + d * 10 + 4, r.top + 6), (cx + d * 20, r.top - 8),
-                                                                   (cx + d * 10 - 4, r.top + 6)])
-        hand = (cx + 9 * f, r.top + 30)
-        if s.kind == "lightning":
+                pen.polygon(skin, [(cx + d * 9, top + 8), (cx + d * 17, top - 4), (cx + d * 13, top + 12)])
+        elif kind == "thrower":
+            sway = math.sin(self.time * 8) * 2
+            pen.polygon((222, 60, 52), [(cx - 9 * f, top + 6), (cx - 22 * f, top + 3 + sway), (cx - 20 * f, top + 9 + sway), (cx - 9 * f, top + 10)])
+        if kind in ("acolyte", "thrower"):
+            for d in (-1, 1):
+                tip = (cx + d * 10, top - 6)
+                pen.line(dark, (cx + d * 5, top + 6), tip, 2.6)
+                pen.ball(GOLD, tip, 3.2)
+        pen.limb(dark, (cx - 4 * f, top + 28), (cx - 8 * f, top + 39), 5)
+        pen.ball(gear, (cx - 8 * f, top + 39.5), 3)
+        # legs and boots
+        for d in (-1, 1):
+            fx = cx + d * 5 + step * 6 * d
+            pen.limb(dark, (cx + d * 5, bot - 18), (fx, bot - 4), 6.5)
+            pen.part(gear, (fx - 5 + 1.5 * f, bot - 6, 10, 6.5), 3)
+        if kind == "lightning":   # a long robe with a gold hem
+            robe = [(r.left + 1, top + 28), (r.right - 1, top + 28), (r.right + 4, bot - 7), (r.left - 4, bot - 7)]
+            pen.polygon(gear, robe)
+            pen.line(GOLD, (r.left - 4, bot - 8), (r.right + 4, bot - 8), 1.6)
+            pen.line(mix(gear, WHITE, 0.25), (cx, top + 32), (cx, bot - 9), 1.2)
+        # the round one-eyed body
+        pen.part(skin, (r.left, top + 2, r.w, r.h - 14), 12)
+        pen.ellipse(mix(skin, WHITE, 0.22), (cx - 6 + 3 * f, top + 30, 12, 12))
+        if kind == "brute":
+            pen.part(gear, (r.left - 1, top + 34, r.w + 2, 8), 3)
+            pen.part(GOLD, (cx - 5, top + 34, 10, 8), 2)
+            pen.circle(INK, (cx - 1.6, top + 37.4), 1.1)
+            pen.circle(INK, (cx + 1.6, top + 37.4), 1.1)
+            pen.line(mix(skin, INK, 0.3), (cx - 4 * f, top + 22), (cx - 9 * f, top + 30), 1)
+        elif kind == "thrower":   # a belt of throwing blades across the chest
+            pen.line(gear, (r.left + 2, top + 20), (r.right - 2, top + 40), 4)
+            for k in (0.25, 0.5, 0.75):
+                bx, by = lerp(r.left + 2, r.right - 2, k), lerp(top + 20, top + 40, k)
+                pen.polygon((220, 226, 236), [(bx - 2, by - 1), (bx, by - 6), (bx + 2, by - 1)])
+            pen.part(gear, (r.left, top + 38, r.w, 5), 2)
+        elif kind == "lightning":
+            pen.part(gear, (r.left, top + 27, r.w, 6), 3)
+            pen.ball((150, 220, 255), (cx, top + 30), 2.6)
+        elif kind == "assassin":
+            pen.line(gear, (r.left + 2, top + 40), (r.right - 2, top + 22), 3.4)
+            pen.part(gear, (r.left, top + 37, r.w, 5), 2)
+        else:   # acolyte: a chest plate and a belt
+            pen.part(gear, (r.left + 2, top + 29, r.w - 4, 9), 4)
+            pen.part(gear, (r.left, top + 38, r.w, 5), 2)
+            pen.rect(GOLD, (cx - 3, top + 38, 6, 5), 1)
+        # mouth: teeth, tusks or a mask
+        mx = cx + 3 * f
+        if kind == "assassin":
+            pen.part(gear, (r.left, top + 21, r.w, 8), 4)
+        else:
+            pen.rect(INK, (mx - 6, top + 24, 12, 4.4), 2)
+            for k in (-4, 0, 4):
+                pen.polygon(WHITE, [(mx + k - 1.6, top + 24), (mx + k + 1.6, top + 24), (mx + k, top + 27)])
+            if kind == "brute":
+                for d in (-1, 1):
+                    pen.polygon((240, 232, 210), [(mx + d * 5 - 1.6, top + 28.4), (mx + d * 6.4, top + 20), (mx + d * 5 + 1.8, top + 28.4)])
+        # the big eye, under an angry brow
+        pen.circle(mix(skin, INK, 0.3), (mx, ey), 9.2)
+        pen.circle(WHITE, (mx, ey), 8)
+        iris = {"lightning": (120, 220, 255), "assassin": (255, 220, 80)}.get(kind, RAIDER_BLADE)
+        pen.circle(iris, (mx + 2 * f, ey + 0.5), 5)
+        pen.circle(INK, (mx + 3 * f, ey + 0.5), 2.8)
+        pen.circle(WHITE, (mx + 1 * f, ey - 2.4), 1.5)
+        pen.polygon(dark, [(mx - 9 * f, ey - 9), (mx + 10 * f, ey - 3), (mx + 10 * f, ey - 7.4), (mx - 8 * f, ey - 12.6)])
+        # hats, helmets and horns
+        if kind == "acolyte":
+            pen.part(gear, (r.left + 2, top - 1, r.w - 4, 6), 3)
+            pen.polygon(mix(gear, WHITE, 0.25), [(cx - 6 * f, top - 1), (cx - 1 * f, top - 7), (cx + 4 * f, top - 1)])
+        elif kind == "thrower":
+            pen.part((222, 60, 52), (r.left, top + 4, r.w, 5), 2)
+        elif kind == "lightning":
+            pen.part(gear, (r.left - 3, top + 3, r.w + 6, 5), 2)
+            pen.star(GOLD, (cx, top + 5.5), 2.6)
+        elif kind == "brute":
+            for d in (-1, 1):
+                horn = [(cx + d * 6, top + 6), (cx + d * 12, top - 5), (cx + d * 22, top - 10), (cx + d * 16, top - 2), (cx + d * 14, top + 6)]
+                pen.polygon((236, 226, 200), horn)
+                pen.polygon((190, 176, 150), horn[2:], 0)
+        # shoulder armour
+        pen.ball(gear, (cx + f * (r.w / 2 - 2), top + 28), 6)
+        hand = (cx + 9 * f, top + 30)
+        arm_from = (cx + 3 * f, top + 27)
+        if kind == "lightning":
+            pen.limb(dark, arm_from, hand, 4.6)
             if s.state == "windup":
                 for _ in range(3):
                     a = random.uniform(0, math.tau)
-                    pen.line((200, 180, 255), hand,
-                                     (hand[0] + math.cos(a) * 14, hand[1] + math.sin(a) * 14), 2)
-            pen.line(dark, (cx, r.top + 26), hand, 4)
-        elif s.kind == "thrower" and s.state == "throwing":
-            pen.line(dark, (cx, r.top + 26), hand, 4)
+                    pen.line((200, 180, 255), hand, (hand[0] + math.cos(a) * 14, hand[1] + math.sin(a) * 14), 2)
+            pen.circle((120, 180, 255), hand, 5.4)
+            pen.circle((220, 240, 255), hand, 3)
+        elif kind == "thrower" and s.state == "throwing":
+            pen.limb(dark, arm_from, hand, 4.6)
+            pen.ball(gear, hand, 3)
         else:
             if s.state == "windup":
                 angle = -120 + math.sin(self.time * 30) * 3
@@ -2152,51 +2358,91 @@ class Game:
                 angle = self.swing_angle(1 - s.t / max(s.swing_len, 0.01))
             else:
                 angle = -60
-            length = 54 if s.kind == "brute" else 44
-            self.draw_blade(pen, hand, angle, f, RAIDER_BLADE, length, 10 if s.kind == "brute" else 6)
+            length = 54 if kind == "brute" else 44
+            pen.limb(dark, arm_from, hand, 4.6)
+            self.draw_blade(pen, hand, angle, f, RAIDER_BLADE, length, 10 if kind == "brute" else 6)
+            pen.ball(gear, hand, 3.1)
         self.stamp(pen, cx, mid)
-        if s.state == "windup" and s.kind not in ("lightning",):
-            self.text("!", 38, (255, 90, 80), (cx, r.top - 26), "center", shadow=True)
+        if s.state == "windup" and kind not in ("lightning",):
+            self.text("!", 38, (255, 90, 80), (cx, top - 26), "center", shadow=True)
         if s.max_hp > 1:
             for i in range(s.hp):
-                pygame.draw.rect(self.screen, (255, 90, 90), (cx - s.max_hp * 4 + i * 8, r.top - 12, 6, 4))
+                pygame.draw.rect(self.screen, (255, 90, 90), (cx - s.max_hp * 4 + i * 8, top - 12 - (12 if kind == "lightning" else 0), 6, 4))
 
     def draw_king(self, v, cam):
         r = v.rect().move(-cam, 0)
         f = v.facing
         cx = r.centerx
-        armor = (240, 240, 240) if v.flash > 0 else (96, 60, 150)
-        dark = (54, 34, 90)
-        leg = math.sin(v.walk_t * 2.4) * 7
+        hit = v.flash > 0
+        armor = (240, 240, 240) if hit else (92, 62, 146)
+        dark = (46, 30, 80)
+        face = WHITE if hit else (206, 186, 236)
+        step = math.sin(v.walk_t * 2.4)
         if v.state == "crouch":
             r = r.move(0, 10)
-        mid = r.top + 30
+        top, bot = r.top, r.bottom
+        mid = top + 30
         self.shadow(cx, GROUND_Y, 54)
         pen = self.canvas(200, 190, cx, mid)
-        # ragged green cloak behind him
+        # a royal cape: crimson outside, dark inside, gold along the hem
         sway = math.sin(self.time * 2) * 4
-        left, right = cx - 28 - f * 12 + sway, cx + 28 - f * 12 + sway
-        hem = [(lerp(right, left, k / 6), r.bottom - (4 if k % 2 == 0 else 16)) for k in range(7)]
-        pen.polygon((30, 100, 80), [(cx - 18, r.top + 24), (cx + 18, r.top + 24)] + hem)
+        left, right = cx - 30 - f * 12 + sway, cx + 30 - f * 12 + sway
+        hem = [(lerp(right, left, k / 6), bot - (2 if k % 2 == 0 else 12)) for k in range(7)]
+        pen.polygon((60, 14, 40), [(cx - 20, top + 22), (cx + 20, top + 22)] + hem)
+        pen.polygon((168, 30, 64), [(cx - 18 * f, top + 22), (cx - 4 * f, top + 22)] + [p for p in hem if (p[0] - cx) * f < -2])
+        for a, b in zip(hem, hem[1:]):
+            pen.line(GOLD, a, b, 1.6)
+        # the far arm
+        pen.limb(dark, (cx - 6 * f, top + 30), (cx - 12 * f, top + 48), 7)
+        pen.ball((200, 160, 60), (cx - 12 * f, top + 49), 4.4)
+        # legs and armoured boots
         for d in (-1, 1):
-            pen.line(dark, (cx + d * 7, r.bottom - 26), (cx + d * 7 + leg * d, r.bottom), 9)
-        pen.rect(armor, (cx - 16, r.top + 24, 32, 38), 8)
-        pen.polygon((120, 255, 190), [(cx, r.top + 32), (cx + 6, r.top + 40), (cx, r.top + 48), (cx - 6, r.top + 40)])
+            fx = cx + d * 7 + step * 7 * d
+            pen.limb(dark, (cx + d * 7, bot - 28), (fx, bot - 5), 9)
+            pen.part((64, 46, 96), (fx - 7 + 2 * f, bot - 8, 14, 8), 3)
+            pen.rect(GOLD, (fx - 6.5 + 2 * f, bot - 8, 13, 1.8), 1)
+        # armour: plate skirt, chest plate with a glowing gem, gold trim
+        pen.part(armor, (cx - 18, top + 52, 36, 12), 4)
+        for k in (-9, 0, 9):
+            pen.line(mix(armor, INK, 0.4), (cx + k, top + 54), (cx + k, top + 63), 1)
+        pen.part(armor, (cx - 16, top + 23, 32, 32), 9)
+        pen.polygon(mix(armor, WHITE, 0.25), [(cx - 11, top + 27), (cx, top + 46), (cx + 11, top + 27)])
+        pen.polygon(armor, [(cx - 7, top + 28), (cx, top + 40), (cx + 7, top + 28)])
+        pen.part(GOLD, (cx - 16, top + 50, 32, 5), 2)
+        pen.polygon((40, 140, 100), [(cx, top + 30), (cx + 6.4, top + 38), (cx, top + 46), (cx - 6.4, top + 38)])
+        pen.polygon((130, 255, 196), [(cx, top + 31.4), (cx + 4.4, top + 38), (cx, top + 40), (cx - 4.4, top + 38)])
+        pen.part(dark, (cx - 10, top + 20, 20, 5), 2)
+        # big spiked shoulder plates
         for d in (-1, 1):
-            pen.polygon(dark, [(cx + d * 12, r.top + 22), (cx + d * 30, r.top + 20), (cx + d * 16, r.top + 36)])
-        pen.rect(GOLD, (cx - 16, r.top + 54, 32, 5), 1)
+            sx = cx + d * 17
+            pen.polygon(GOLD, [(sx - 3, top + 22), (sx + d * 10, top + 8), (sx + d * 4, top + 24)])
+            pen.ball(armor, (sx, top + 27), 9)
+            pen.arc(GOLD, (sx - 9, top + 18, 18, 18), 0.3, math.pi - 0.3, 1.6)
+        # a pale alien face: glowing eyes, angry brows, a grin and a pointy beard
+        pen.polygon((70, 44, 100), [(cx + 3 * f - 5, top + 21), (cx + 3 * f + 5, top + 21), (cx + 3 * f + 1, top + 33)])
+        pen.ball(face, (cx, top + 13), 14)
         for d in (-1, 1):
-            pen.line(mix(armor, WHITE, 0.35), (cx + d * 11, r.top + 28), (cx + d * 11, r.top + 50), 2)
-            pen.line(GOLD, (cx + d * 13, r.top + 23), (cx + d * 29, r.top + 20.5), 2)
-        # a pale alien face with two green eyes and a grin, under a tall gold crown
-        pen.circle((200, 180, 230) if v.flash <= 0 else WHITE, (cx, r.top + 13), 14)
-        for d in (-1, 1):
-            pen.circle((20, 120, 80), (cx + 3 * f + d * 5, r.top + 12), 3)
-        pen.arc(INK, (cx + 3 * f - 7, r.top + 12, 14, 10), math.pi, math.tau, 2)
-        pen.polygon(GOLD, [(cx - 14, r.top + 4), (cx - 16, r.top - 14), (cx - 7, r.top - 5), (cx, r.top - 18),
-                                                (cx + 7, r.top - 5), (cx + 16, r.top - 14), (cx + 14, r.top + 4)])
-        hand = (cx + 14 * f, r.top + 40)
-        pen.line(dark, (cx + 4 * f, r.top + 30), hand, 8)
+            ex = cx + 3 * f + d * 5
+            pen.circle((20, 90, 60), (ex, top + 12), 3.6)
+            pen.circle((130, 255, 190), (ex, top + 12), 2.6)
+            pen.circle(WHITE, (ex - 0.8, top + 11), 0.9)
+            pen.polygon((70, 44, 100), [(ex - 4.4, top + 6.4 - d * 1.4), (ex + 4.4, top + 6.4 + d * 1.4), (ex + 4.4, top + 8.4 + d * 1.4), (ex - 4.4, top + 8.4 - d * 1.4)])
+        pen.ellipse(INK, (cx + 3 * f - 7, top + 17, 14, 6))
+        pen.rect(WHITE, (cx + 3 * f - 5.6, top + 17, 11.2, 2.4), 1)
+        # a tall gold crown with three gems
+        crown = [(cx - 14, top + 4), (cx - 16, top - 14), (cx - 7, top - 5), (cx, top - 19),
+                 (cx + 7, top - 5), (cx + 16, top - 14), (cx + 14, top + 4)]
+        pen.polygon((196, 146, 40), crown)
+        pen.polygon(GOLD, [(cx - 13, top + 1), (cx - 14.6, top - 11), (cx - 7, top - 3), (cx, top - 16),
+                           (cx + 7, top - 3), (cx + 14.6, top - 11), (cx + 13, top + 1)])
+        pen.rect((196, 146, 40), (cx - 14, top + 1, 28, 3.4), 1)
+        for k, c in ((-10, RAIDER_BLADE), (0, (120, 255, 190)), (10, RAIDER_BLADE)):
+            pen.ball(c, (cx + k, top - 2), 2.4)
+        for tip in ((cx - 16, top - 14), (cx, top - 19), (cx + 16, top - 14)):
+            pen.ball(GOLD, tip, 1.8)
+        # the sword arm
+        hand = (cx + 14 * f, top + 40)
+        pen.limb(dark, (cx + 4 * f, top + 30), hand, 8)
         if v.has_sword and v.state != "dead":
             if v.state == "windup":
                 angle = -125
@@ -2207,17 +2453,16 @@ class Game:
             else:
                 angle = -55
             self.draw_blade(pen, hand, angle, f, RAIDER_BLADE, 58, 7)
+        pen.ball((200, 160, 60), hand, 4.6)
         if v.state == "push_windup":
             pen.circle((180, 200, 255), (hand[0] + 10 * f, hand[1] - 6), 10 + int(math.sin(self.time * 30) * 4), 2)
-        for k, c in ((-11, RAIDER_BLADE), (0, (120, 255, 190)), (11, RAIDER_BLADE)):
-            pen.circle(c, (cx + k, r.top - 1), 2.2)
         self.stamp(pen, cx, mid)
         if v.state in ("windup", "push_windup", "throw_windup", "crouch"):
-            self.text("!", 44, (255, 90, 80), (cx, r.top - 30), "center", shadow=True)
+            self.text("!", 44, (255, 90, 80), (cx, top - 30), "center", shadow=True)
         if v.state == "stun":
             for k in range(3):
                 a = self.time * 5 + k * 2.1
-                pygame.draw.circle(self.screen, GOLD, (cx + int(math.cos(a) * 18), r.top - 8 + int(math.sin(a) * 5)), 4)
+                pygame.draw.circle(self.screen, GOLD, (cx + int(math.cos(a) * 18), top - 8 + int(math.sin(a) * 5)), 4)
 
     def draw_bolt(self, b, cam):
         x, y = round(b.x - cam), round(b.y)
